@@ -24,18 +24,22 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  applyEmojiSkinTone,
+  EMOJI_CATALOG,
+  EMOJI_CATEGORIES,
+  SKIN_TONE_MODIFIERS,
+  type EmojiCategoryId,
+} from '../data/emojiCatalog';
+import {
   computeSuggestions,
-  EMOJI_DATA,
   EN_ALPHA_ROWS,
   HI_ALPHA_ROWS,
   INPUT_TYPE_META,
-  KAOMOJI_LIST,
   LANGUAGE_META,
   NE_ALPHA_ROWS,
   NUM_LAYER_ROWS,
   NUMBER_ROW,
   NUMPAD_ROWS,
-  SKIN_TONES,
   SYM_LAYER_ROWS,
   type KeyDef,
 } from '../data/keyboardLayouts';
@@ -59,7 +63,6 @@ export type InlineDrawer =
   | 'clipboard'
   | 'emoji'
   | 'shortcuts'
-  | 'theme'
   | 'cursor'
   | 'calculator'
   | 'dictionary'
@@ -163,9 +166,17 @@ export function KoraKeyboard({
   const [activeDrawer, setActiveDrawer] = useState<InlineDrawer>(null);
   const [altPopup, setAltPopup] = useState<{ keyCode: string; chars: string[] } | null>(null);
   const [emojiSearch, setEmojiSearch] = useState('');
-  const [emojiCategory, setEmojiCategory] = useState<'Recent' | 'Smileys' | 'Gestures' | 'Objects' | 'Nature' | 'Symbols'>('Smileys');
+  const [emojiCategory, setEmojiCategory] = useState<EmojiCategoryId>('smileys');
   const [skinTone, setSkinTone] = useState('');
-  const [recentEmojis, setRecentEmojis] = useState<string[]>(['👍', '🙏', '😊', '🔒', '⌨️', '📋']);
+  const [recentEmojis, setRecentEmojis] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('kora_emoji_recent') || '[]'); } catch { return []; }
+  });
+  const [emojiCounts, setEmojiCounts] = useState<Record<string, number>>(() => {
+    try { return JSON.parse(localStorage.getItem('kora_emoji_counts') || '{}'); } catch { return {}; }
+  });
+  const [favoriteEmojis, setFavoriteEmojis] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('kora_emoji_favs') || '[]'); } catch { return []; }
+  });
   const [calcExpr, setCalcExpr] = useState('');
   const [newWord, setNewWord] = useState('');
   const [scrubIndicator, setScrubIndicator] = useState<string | null>(null);
@@ -248,7 +259,7 @@ export function KoraKeyboard({
       : alphaRows;
 
   const activeToolbarActions = settings.toolbarOrder.filter(
-    (id) => !settings.hiddenToolbarItems.includes(id)
+    (id) => id !== 'theme' && !settings.hiddenToolbarItems.includes(id)
   );
 
   const emitChar = (raw: string, isDelimiter = false) => {
@@ -411,12 +422,13 @@ export function KoraKeyboard({
       case 'clipboard':
       case 'emoji':
       case 'shortcuts':
-      case 'theme':
       case 'cursor':
       case 'calculator':
       case 'dictionary':
       case 'modes':
         setActiveDrawer((prev) => (prev === id ? null : id));
+        return;
+      case 'theme':
         return;
     }
   };
@@ -434,28 +446,60 @@ export function KoraKeyboard({
   const filteredEmojis = useMemo(() => {
     const q = emojiSearch.trim().toLowerCase();
     if (q) {
-      return EMOJI_DATA.filter((e) => e.name.toLowerCase().includes(q) || e.char.includes(q));
+      return EMOJI_CATALOG.filter(
+        (e) => e.name.includes(q) || e.keywords.includes(q) || e.char.includes(q)
+      );
     }
-    if (emojiCategory === 'Recent') {
-      return recentEmojis.map((char) => ({
-        char,
-        name: char,
-        category: 'Smileys' as const,
-        skinToneSupport: false,
-      }));
+    if (emojiCategory === 'recent') {
+      return recentEmojis.map((char) => ({ char, name: char, keywords: '', category: 'recent' as EmojiCategoryId }));
     }
-    return EMOJI_DATA.filter((e) => e.category === emojiCategory);
-  }, [emojiSearch, emojiCategory, recentEmojis]);
+    if (emojiCategory === 'frequent') {
+      return Object.entries(emojiCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 36)
+        .map(([char]) => ({ char, name: char, keywords: '', category: 'frequent' as EmojiCategoryId }));
+    }
+    if (emojiCategory === 'favorites') {
+      return favoriteEmojis.map((char) => ({ char, name: char, keywords: '', category: 'favorites' as EmojiCategoryId }));
+    }
+    return EMOJI_CATALOG.filter((e) => e.category === emojiCategory);
+  }, [emojiSearch, emojiCategory, recentEmojis, emojiCounts, favoriteEmojis]);
 
-  const handleEmojiPick = (char: string, supportsTone?: boolean) => {
-    const finalChar = supportsTone && skinTone ? char + skinTone : char;
-    emitChar(finalChar, false);
-    setRecentEmojis((prev) => [finalChar, ...prev.filter((c) => c !== finalChar)].slice(0, 18));
+  const handleEmojiPick = (glyph: string) => {
+    emitChar(glyph, false);
+    setRecentEmojis((prev) => {
+      const next = [glyph, ...prev.filter((c) => c !== glyph)].slice(0, 36);
+      try { localStorage.setItem('kora_emoji_recent', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+    setEmojiCounts((prev) => {
+      const next = { ...prev, [glyph]: (prev[glyph] || 0) + 1 };
+      try { localStorage.setItem('kora_emoji_counts', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
+
+  const toggleFavoriteEmoji = (glyph: string) => {
+    setFavoriteEmojis((prev) => {
+      const next = prev.includes(glyph) ? prev.filter((c) => c !== glyph) : [glyph, ...prev].slice(0, 60);
+      try { localStorage.setItem('kora_emoji_favs', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
+
+  const clearEmojiHistory = () => {
+    setRecentEmojis([]);
+    setEmojiCounts({});
+    try {
+      localStorage.removeItem('kora_emoji_recent');
+      localStorage.removeItem('kora_emoji_counts');
+    } catch { /* ignore */ }
   };
 
   const calcResult = useMemo(() => evaluateLocalMath(calcExpr), [calcExpr]);
 
   const keyBgAlpha = (hex: string, opacity: number) => {
+    if (opacity <= 0.01) return 'transparent';
     if (opacity >= 0.99 || !hex.startsWith('#') || hex.length !== 7) return hex;
     const r = parseInt(hex.slice(1, 3), 16);
     const g = parseInt(hex.slice(3, 5), 16);
@@ -463,14 +507,46 @@ export function KoraKeyboard({
     return `rgba(${r}, ${g}, ${b}, ${opacity})`;
   };
 
-  const resolvedKeyBg = keyBgAlpha(theme.keyBg, theme.keyOpacity);
-  const resolvedSpecialBg = keyBgAlpha(theme.specialKeyBg, Math.min(1, theme.keyOpacity + 0.06));
+  const hexLuminance = (hex: string): number => {
+    if (!hex.startsWith('#') || hex.length !== 7) return 0.1;
+    const ch = (s: string) => {
+      const v = parseInt(s, 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * ch(hex.slice(1, 3)) + 0.7152 * ch(hex.slice(3, 5)) + 0.0722 * ch(hex.slice(5, 7));
+  };
+
+  const keyBgOn = theme.keyBgEnabled ?? true;
+  const specOpacity = theme.specialKeyOpacity ?? Math.min(1, theme.keyOpacity + 0.06);
+  const resolvedKeyBg = keyBgOn ? keyBgAlpha(theme.keyBg, theme.keyOpacity) : 'transparent';
+  const resolvedSpecialBg = keyBgOn ? keyBgAlpha(theme.specialKeyBg, specOpacity) : 'transparent';
   const resolvedToolbarBg = theme.photo
-    ? keyBgAlpha(theme.toolbarBg, 0.78)
+    ? keyBgAlpha(theme.toolbarBg, 0.76)
     : theme.toolbarBg;
   const resolvedSuggestionBg = theme.photo
-    ? keyBgAlpha(theme.suggestionBg, 0.76)
+    ? keyBgAlpha(theme.suggestionBg, 0.72)
     : theme.suggestionBg;
+
+  const autoTextIsDark = (() => {
+    if (!theme.autoTextContrast) return null;
+    const boardLum = hexLuminance(theme.boardBg);
+    let backdropLum = boardLum;
+    if (theme.photo) {
+      const imgLum = 0.45 * theme.photo.brightness;
+      const op = theme.photo.imageOpacity ?? 1;
+      const withBoard = imgLum * op + boardLum * (1 - op);
+      backdropLum = withBoard * (1 - theme.photo.scrimOpacity) + hexLuminance(theme.photo.scrimColor) * theme.photo.scrimOpacity;
+    }
+    const alpha = keyBgOn ? theme.keyOpacity : 0;
+    const effLum = hexLuminance(theme.keyBg) * alpha + backdropLum * (1 - alpha);
+    return effLum > 0.44;
+  })();
+
+  const effectiveKeyText =
+    autoTextIsDark === null ? theme.keyText : autoTextIsDark ? '#111113' : '#FFFFFF';
+  const effectiveSpecialText =
+    autoTextIsDark === null ? theme.specialKeyText : autoTextIsDark ? '#27272A' : '#E4E4E7';
+  const contrastOpacity = theme.textContrast ?? 1;
 
   const containerModeClass =
     effectiveMode === 'one_hand_left'
@@ -495,9 +571,10 @@ export function KoraKeyboard({
 
   const keyStyle = (isSpecial = false, isAccent = false): React.CSSProperties => ({
     backgroundColor: isAccent ? theme.accentBg : isSpecial ? resolvedSpecialBg : resolvedKeyBg,
-    color: isAccent ? theme.accentText : isSpecial ? theme.specialKeyText : theme.keyText,
+    color: isAccent ? theme.accentText : isSpecial ? effectiveSpecialText : effectiveKeyText,
+    opacity: isAccent ? 1 : Math.max(0.5, contrastOpacity),
     border:
-      theme.keyBorderWidth > 0
+      theme.keyBorderWidth > 0 && (keyBgOn || isAccent)
         ? `${theme.keyBorderWidth}px solid ${isAccent ? theme.accentBg : theme.keyBorderColor}`
         : 'none',
     borderRadius: `${theme.keyRadius}px`,
@@ -505,9 +582,9 @@ export function KoraKeyboard({
     height: `${rowHeightPx}px`,
     textShadow:
       theme.photo?.readabilityOverlay && !isAccent
-        ? theme.isDark
-          ? '0 1px 2px rgba(0,0,0,0.65)'
-          : '0 1px 1px rgba(255,255,255,0.7)'
+        ? autoTextIsDark ?? !theme.isDark
+          ? '0 1px 2px rgba(255,255,255,0.75)'
+          : '0 1px 3px rgba(0,0,0,0.75)'
         : 'none',
   });
 
@@ -711,13 +788,13 @@ export function KoraKeyboard({
 
         {activeDrawer === 'emoji' && (
           <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <input
                 type="search"
                 value={emojiSearch}
                 onChange={(e) => setEmojiSearch(e.target.value)}
-                placeholder="Search emoji (e.g. namaste, lock)…"
-                className="min-w-[140px] flex-1 rounded-md border px-2.5 py-1.5 text-[12px] outline-none"
+                placeholder="Search 400+ emoji (e.g. nepal, love)…"
+                className="min-w-[130px] flex-1 rounded-md border px-2.5 py-1.5 text-[12px] outline-none"
                 style={{
                   borderColor: panelBorder,
                   backgroundColor: theme.isDark ? '#1E1E24' : '#FFFFFF',
@@ -725,13 +802,13 @@ export function KoraKeyboard({
                 }}
               />
               <div className="flex items-center gap-0.5">
-                {SKIN_TONES.map((tone, i) => (
+                {SKIN_TONE_MODIFIERS.map((tone, i) => (
                   <button
                     key={tone || 'default'}
                     type="button"
                     aria-label={`Skin tone ${i}`}
                     onClick={() => setSkinTone(tone)}
-                    className={`flex h-7 w-7 items-center justify-center rounded text-[14px] ${
+                    className={`flex h-7 w-7 items-center justify-center rounded text-[13px] ${
                       skinTone === tone ? 'ring-1 ring-current' : 'opacity-70 hover:opacity-100'
                     }`}
                   >
@@ -739,50 +816,74 @@ export function KoraKeyboard({
                   </button>
                 ))}
               </div>
+              {(emojiCategory === 'recent' || emojiCategory === 'frequent') && (
+                <button
+                  type="button"
+                  onClick={clearEmojiHistory}
+                  className="rounded border px-2 py-1 text-[11px] opacity-80 hover:opacity-100"
+                  style={{ borderColor: panelBorder }}
+                >
+                  Clear
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-              {(['Recent', 'Smileys', 'Gestures', 'Objects', 'Nature', 'Symbols'] as const).map((cat) => (
+              {EMOJI_CATEGORIES.map((cat) => (
                 <button
-                  key={cat}
+                  key={cat.id}
                   type="button"
                   onClick={() => {
                     setEmojiSearch('');
-                    setEmojiCategory(cat);
+                    setEmojiCategory(cat.id);
                   }}
                   className={`rounded px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
-                    emojiCategory === cat && !emojiSearch ? 'bg-black/10 dark:bg-white/15' : 'opacity-65 hover:opacity-100'
+                    emojiCategory === cat.id && !emojiSearch ? 'bg-black/10 dark:bg-white/15' : 'opacity-65 hover:opacity-100'
                   }`}
                 >
-                  {cat}
+                  {cat.label}
                 </button>
               ))}
             </div>
-            <div className="grid grid-cols-8 gap-1">
-              {filteredEmojis.map((item) => (
-                <button
-                  key={item.char}
-                  type="button"
-                  title={item.name}
-                  onClick={() => handleEmojiPick(item.char, item.skinToneSupport)}
-                  className="flex h-9 items-center justify-center rounded text-[20px] hover:bg-black/10 dark:hover:bg-white/10"
-                >
-                  {item.skinToneSupport && skinTone ? item.char + skinTone : item.char}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 border-t pt-2" style={{ borderColor: panelBorder }}>
-              {KAOMOJI_LIST.map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => emitChar(k, false)}
-                  className="rounded border px-2 py-1 text-[12px] hover:bg-black/5 dark:hover:bg-white/10"
-                  style={{ borderColor: panelBorder }}
-                >
-                  {k}
-                </button>
-              ))}
-            </div>
+            {filteredEmojis.length === 0 ? (
+              <p className="py-5 text-center text-[12px]" style={{ color: panelMuted }}>
+                {emojiCategory === 'favorites'
+                  ? 'Right-click any emoji to pin it to Favorites.'
+                  : emojiCategory === 'recent'
+                  ? 'Recently used emoji appear here.'
+                  : 'No emoji match.'}
+              </p>
+            ) : (
+              <div
+                className={`grid gap-1 ${
+                  emojiCategory === 'kaomoji' || emojiCategory === 'emoticons'
+                    ? 'grid-cols-2 sm:grid-cols-3'
+                    : 'grid-cols-8'
+                }`}
+              >
+                {filteredEmojis.map((item) => {
+                  const glyph = applyEmojiSkinTone(item, skinTone);
+                  const isFav = favoriteEmojis.includes(glyph);
+                  const wide = item.category === 'kaomoji' || item.category === 'emoticons';
+                  return (
+                    <button
+                      key={`${item.category}-${item.char}-${item.name}`}
+                      type="button"
+                      title={`${item.name} (Right-click to favorite)`}
+                      onClick={() => handleEmojiPick(glyph)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        toggleFavoriteEmoji(glyph);
+                      }}
+                      className={`flex h-9 items-center justify-center rounded hover:bg-black/10 dark:hover:bg-white/10 ${
+                        wide ? 'px-2 text-[12px]' : 'text-[20px]'
+                      } ${isFav ? 'ring-1 ring-current/40' : ''}`}
+                    >
+                      {glyph}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -805,35 +906,6 @@ export function KoraKeyboard({
                 </span>
               </button>
             ))}
-          </div>
-        )}
-
-        {activeDrawer === 'theme' && (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {allThemes.map((t) => {
-              const active = t.id === theme.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => onThemeChange(t.id)}
-                  className={`flex flex-col gap-1.5 rounded-md border p-2 text-left ${
-                    active ? 'ring-1 ring-current' : 'opacity-85 hover:opacity-100'
-                  }`}
-                  style={{ borderColor: panelBorder }}
-                >
-                  <div
-                    className="flex h-9 w-full items-end gap-1 rounded p-1.5"
-                    style={{ backgroundColor: t.boardBg }}
-                  >
-                    <span className="h-3 flex-1 rounded-sm" style={{ backgroundColor: t.keyBg }} />
-                    <span className="h-3 flex-1 rounded-sm" style={{ backgroundColor: t.keyBg }} />
-                    <span className="h-3 w-4 rounded-sm" style={{ backgroundColor: t.accentBg }} />
-                  </div>
-                  <span className="truncate text-[11px] font-medium">{t.name}</span>
-                </button>
-              );
-            })}
           </div>
         )}
 
@@ -1065,7 +1137,8 @@ export function KoraKeyboard({
               backgroundImage: `url("${theme.photo.sourceUrl}")`,
               backgroundPosition: `${50 + theme.photo.offsetX}% ${50 + theme.photo.offsetY}%`,
               transform: `scale(${theme.photo.zoom})`,
-              filter: `brightness(${theme.photo.brightness}) blur(${theme.photo.blurPx}px)`,
+              opacity: theme.photo.imageOpacity ?? 1,
+              filter: `brightness(${theme.photo.brightness}) contrast(${theme.photo.contrast ?? 1}) saturate(${theme.photo.saturation ?? 1}) blur(${theme.photo.blurPx}px)`,
             }}
           />
           <div

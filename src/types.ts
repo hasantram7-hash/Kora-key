@@ -56,8 +56,11 @@ export interface PhotoBackgroundConfig {
   zoom: number; // 1.0 - 2.2
   offsetX: number; // -50 to 50 (%)
   offsetY: number; // -50 to 50 (%)
-  brightness: number; // 0.35 - 1.5
-  blurPx: number; // 0 - 18
+  brightness: number; // 0.3 - 1.5
+  contrast?: number; // 0.5 - 1.8
+  saturation?: number; // 0 - 1.8
+  imageOpacity?: number; // 0.1 - 1
+  blurPx: number; // 0 - 20
   scrimOpacity: number; // 0 - 0.85
   scrimColor: '#000000' | '#ffffff';
   readabilityOverlay: boolean;
@@ -81,11 +84,17 @@ export interface KeyboardTheme {
   keyGapX: number; // 2 - 10
   keyGapY: number; // 4 - 14
   boardHeightPx: number; // 210 - 340
-  fontSizePx: number; // 14 - 23
-  keyOpacity: number; // 0.35 - 1
+  fontSizePx: number; // 13 - 22
+  keyOpacity: number; // 0 - 1
+  keyBgEnabled?: boolean;
+  specialKeyOpacity?: number; // 0 - 1
+  autoTextContrast?: boolean;
+  textContrast?: number; // 0.5 - 1
   toolbarBg: string;
   suggestionBg: string;
   pressedBg: string;
+  popupBg?: string;
+  popupText?: string;
   photo: PhotoBackgroundConfig | null;
 }
 

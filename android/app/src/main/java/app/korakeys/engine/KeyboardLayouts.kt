@@ -120,7 +120,7 @@ object KeyboardLayouts {
             KeySpec("ं", "ं", "ँ"),
             KeySpec("ू", "ू", "ऊ"),
             KeySpec("च", "च", "छ"),
-            KeySpec("व", "व", "भ"),
+            KeySpec("व", "व", "ऊ", listOf("ॐ")),
             KeySpec("ब", "ब", "भ"),
             KeySpec("न", "न", "ण", listOf("ङ", "ञ")),
             KeySpec("म", "म", "ज्ञ", listOf("क्ष", "त्र")),

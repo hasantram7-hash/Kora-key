@@ -17,6 +17,7 @@ import app.korakeys.app.MainActivity
 import app.korakeys.clipboard.ClipboardEntity
 import app.korakeys.clipboard.DictionaryWordEntity
 import app.korakeys.clipboard.ImageCommitHelper
+import app.korakeys.emoji.EmojiHistoryStore
 import app.korakeys.engine.KeyKind
 import app.korakeys.engine.KeySpec
 import app.korakeys.engine.KeyboardLayer
@@ -51,6 +52,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
     private val app by lazy { application as KoraApplication }
     private lateinit var feedbackManager: KeyFeedbackManager
     private lateinit var clipboardManager: ClipboardManager
+    private lateinit var emojiHistoryStore: EmojiHistoryStore
 
     private var keyboardView: KeyboardCanvasView? = null
     private var settings: KoraSettings = KoraSettings()
@@ -86,8 +88,9 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
     override fun onCreate() {
         super.onCreate()
         feedbackManager = KeyFeedbackManager(this)
+        emojiHistoryStore = EmojiHistoryStore(this)
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboardManager.addPrimaryClipChangedListener(clipListener)
+        runCatching { clipboardManager.addPrimaryClipChangedListener(clipListener) }
 
         serviceScope.launch {
             app.settingsStore.settingsFlow.collectLatest { latest ->
@@ -119,7 +122,12 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
     }
 
     override fun onCreateInputView(): View {
-        val view = KeyboardCanvasView(this, this)
+        val view = KeyboardCanvasView(
+            context = this,
+            listener = this,
+            emojiStore = emojiHistoryStore,
+            isPreviewMode = false,
+        )
         keyboardView = view
         refreshView()
         return view

@@ -386,40 +386,21 @@ export function StudioView({
             </div>
           </div>
 
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-[12px] font-medium text-[var(--ink-muted)]">Theme</p>
-              <button
-                type="button"
-                onClick={onOpenThemes}
-                className="text-[12px] text-[var(--ink-muted)] underline underline-offset-2 hover:text-[var(--ink)]"
-              >
-                Edit
-              </button>
+          <div className="flex items-center justify-between rounded-xl border border-[var(--hairline)] bg-[var(--canvas)] px-3.5 py-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span
+                className="h-5 w-7 shrink-0 rounded border border-[var(--hairline)]"
+                style={{ backgroundColor: theme.boardBg }}
+              />
+              <span className="truncate text-[13px] font-medium text-[var(--ink)]">{theme.name}</span>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {allThemes.slice(0, 6).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => onUpdateSettings({ activeThemeId: t.id })}
-                  className={`flex flex-col gap-1.5 rounded-xl border p-2 text-left transition-colors ${
-                    t.id === theme.id
-                      ? 'border-[var(--ink)] bg-[var(--surface-subtle)]'
-                      : 'border-[var(--hairline)] bg-[var(--canvas)] hover:border-[var(--ink-muted)]'
-                  }`}
-                >
-                  <div
-                    className="flex h-6 w-full items-end gap-0.5 rounded-md p-1"
-                    style={{ backgroundColor: t.boardBg }}
-                  >
-                    <span className="h-2 flex-1 rounded-[2px]" style={{ backgroundColor: t.keyBg }} />
-                    <span className="h-2 w-2.5 rounded-[2px]" style={{ backgroundColor: t.accentBg }} />
-                  </div>
-                  <span className="truncate text-[11px] font-medium text-[var(--ink)]">{t.name}</span>
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              onClick={onOpenThemes}
+              className="shrink-0 text-[12px] text-[var(--ink-muted)] underline underline-offset-2 hover:text-[var(--ink)]"
+            >
+              Themes
+            </button>
           </div>
         </aside>
       </div>

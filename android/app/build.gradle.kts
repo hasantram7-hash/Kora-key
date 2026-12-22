@@ -11,6 +11,7 @@ val envVersionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() }
 android {
     namespace = "app.korakeys"
     compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "app.korakeys"

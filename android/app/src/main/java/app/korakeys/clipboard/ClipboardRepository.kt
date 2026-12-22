@@ -54,6 +54,12 @@ class ClipboardRepository(
 
         val now = System.currentTimeMillis()
         val encrypted = if (encrypt) runCatching { KeystoreCipher.encrypt(trimmed) }.getOrNull() else null
+        val nextPinOrder = if (pinned) {
+            val currentMax = db.clipboardDao().getRecent(200).filter { it.pinned }.maxOfOrNull { it.pinOrder } ?: -1
+            currentMax + 1
+        } else {
+            0
+        }
         val entry = ClipboardEntity(
             id = "clip_${UUID.randomUUID()}",
             kind = "text",
@@ -65,7 +71,7 @@ class ClipboardRepository(
             imageMime = null,
             category = ClipboardCategoryDetector.detect(trimmed),
             pinned = pinned,
-            pinOrder = 0,
+            pinOrder = nextPinOrder,
             favorite = false,
             folderId = folderId,
             createdAt = now,
@@ -125,13 +131,21 @@ class ClipboardRepository(
         true
     }.getOrDefault(false)
 
-    fun copyPhotoBackgroundFromUri(uri: Uri): String? = runCatching {
+    fun copyPhotoBackgroundFromUri(uri: Uri, currentActivePath: String? = null): String? = runCatching {
         val dest = File(backgroundsDir, "bg_active_${System.currentTimeMillis()}.jpg")
-        // Remove previous background images so storage stays bounded
-        backgroundsDir.listFiles()?.forEach { it.delete() }
+        val prevBackup = currentActivePath
+            ?.takeIf { it.isNotBlank() }
+            ?.let { File(it) }
+            ?.takeIf { it.exists() }
+        // Keep only the new active photo and one previous backup so Restore works offline
         context.contentResolver.openInputStream(uri)?.use { input ->
             dest.outputStream().use { output -> input.copyTo(output) }
         } ?: return@runCatching null
+        backgroundsDir.listFiles()?.forEach { file ->
+            if (file.absolutePath != dest.absolutePath && file.absolutePath != prevBackup?.absolutePath) {
+                runCatching { file.delete() }
+            }
+        }
         dest.absolutePath
     }.getOrNull()
 
@@ -142,7 +156,32 @@ class ClipboardRepository(
         } else {
             System.currentTimeMillis() + expiryHours * 3_600_000L
         }
-        db.clipboardDao().setPinned(entry.id, nextPinned, if (nextPinned) 0 else entry.pinOrder, nextExpiry)
+        val nextOrder = if (nextPinned) {
+            val currentMax = db.clipboardDao().getRecent(200).filter { it.pinned && it.id != entry.id }.maxOfOrNull { it.pinOrder } ?: -1
+            currentMax + 1
+        } else {
+            0
+        }
+        db.clipboardDao().setPinned(entry.id, nextPinned, nextOrder, nextExpiry)
+    }
+
+    suspend fun toggleFavorite(entry: ClipboardEntity) {
+        db.clipboardDao().setFavorite(entry.id, !entry.favorite)
+    }
+
+    suspend fun movePinOrder(entries: List<ClipboardEntity>, entryId: String, direction: Int) {
+        val pinned = entries.filter { it.pinned }
+            .sortedWith(compareBy<ClipboardEntity> { it.pinOrder }.thenByDescending { it.createdAt })
+            .toMutableList()
+        val idx = pinned.indexOfFirst { it.id == entryId }
+        if (idx < 0) return
+        val target = idx + direction
+        if (target !in pinned.indices) return
+        val moved = pinned.removeAt(idx)
+        pinned.add(target, moved)
+        pinned.forEachIndexed { order, item ->
+            db.clipboardDao().setPinned(item.id, true, order, item.expiresAt)
+        }
     }
 
     suspend fun createFolder(name: String): FolderEntity? {

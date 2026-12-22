@@ -58,17 +58,27 @@ interface SimulatedMessage {
 
 export default function App() {
   const [route, setRoute] = useState<AppRoute>('studio');
-  const [settings, setSettings] = useState<AppSettings>(() => ({
-    ...DEFAULT_SETTINGS,
-    ...loadJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {}),
-    sound: {
-      ...DEFAULT_SETTINGS.sound,
-      ...(loadJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {}).sound ?? {}),
-    },
-  }));
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    const saved = loadJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {});
+    const mergedToolbar = (saved.toolbarOrder ?? DEFAULT_SETTINGS.toolbarOrder).filter((id) => id !== 'theme');
+    return {
+      ...DEFAULT_SETTINGS,
+      ...saved,
+      toolbarOrder: mergedToolbar.length > 0 ? mergedToolbar : DEFAULT_SETTINGS.toolbarOrder,
+      sound: {
+        ...DEFAULT_SETTINGS.sound,
+        ...(saved.sound ?? {}),
+      },
+    };
+  });
   const [themes, setThemes] = useState<KeyboardTheme[]>(() => {
     const saved = loadJson<KeyboardTheme[]>(STORAGE_KEYS.themes, []);
-    return saved.length > 0 ? saved : PRESET_THEMES;
+    if (saved.length === 0) return PRESET_THEMES;
+    const savedIds = new Set(saved.map((t) => t.id));
+    const missing = PRESET_THEMES.filter((p) => !savedIds.has(p.id));
+    const customs = saved.filter((t) => !t.isPreset);
+    const updatedPresets = PRESET_THEMES.map((p) => saved.find((s) => s.id === p.id) ?? p);
+    return missing.length > 0 ? [...updatedPresets, ...customs] : saved;
   });
   const [clipboardEntries, setClipboardEntries] = useState<ClipboardEntry[]>(() => {
     const saved = loadJson<ClipboardEntry[]>(STORAGE_KEYS.clipboard, DEFAULT_CLIPBOARD_ENTRIES);

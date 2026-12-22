@@ -25,7 +25,7 @@ object ImageCommitHelper {
         label: String,
     ): Boolean {
         if (editorInfo == null || !imageFile.exists()) return false
-        val accepted = EditorInfoCompat.getContentMimeTypes(editorInfo)
+        val accepted = runCatching { EditorInfoCompat.getContentMimeTypes(editorInfo) }.getOrDefault(emptyArray())
         val supports = accepted.any {
             it == "image/*" || it.equals(mimeType, ignoreCase = true)
         }
