@@ -1,4 +1,4 @@
-export type AppRoute = 'studio' | 'themes' | 'clipboard' | 'settings' | 'docs';
+export type AppRoute = 'studio' | 'themes' | 'clipboard' | 'settings';
 
 export type ShellAppearance = 'light' | 'dark';
 

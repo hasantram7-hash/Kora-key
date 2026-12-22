@@ -282,8 +282,8 @@ export const TOOLBAR_LABELS: Record<ToolbarActionId, string> = {
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  shellAppearance: 'light',
-  activeThemeId: 'charcoal',
+  shellAppearance: 'dark',
+  activeThemeId: 'pure_black',
   activeLanguage: 'en_US',
   enabledLanguages: ['en_US', 'hi_IN', 'ne_NP'],
   mode: 'standard',
@@ -309,122 +309,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
     hapticIntensity: 0.55,
     silentMode: false,
   },
-  onboardingCompleted: false,
+  onboardingCompleted: true,
   activeInputType: 'rich_chat',
   orientation: 'portrait',
 };
 
-export const DEFAULT_FOLDERS: ClipboardFolder[] = [
-  { id: 'folder_work', name: 'Work replies' },
-  { id: 'folder_personal', name: 'Personal info' },
-  { id: 'folder_refs', name: 'Saved references' },
-];
+export const DEFAULT_FOLDERS: ClipboardFolder[] = [];
 
-const now = Date.now();
+export const DEFAULT_CLIPBOARD_ENTRIES: ClipboardEntry[] = [];
 
-export const DEFAULT_CLIPBOARD_ENTRIES: ClipboardEntry[] = [
-  {
-    id: 'clip_pin_1',
-    kind: 'text',
-    title: 'Mailing address',
-    content: '240 Mercer Street, Apt 4B, New York, NY 10012',
-    category: 'address',
-    pinned: true,
-    pinOrder: 0,
-    favorite: true,
-    folderId: 'folder_personal',
-    createdAt: now - 1000 * 60 * 60 * 48,
-    expiresAt: null,
-  },
-  {
-    id: 'clip_pin_2',
-    kind: 'text',
-    title: 'Meeting follow-up',
-    content:
-      'Thanks for taking the time today. Here are the updated notes and next steps before Friday.',
-    category: 'snippet',
-    pinned: true,
-    pinOrder: 1,
-    favorite: false,
-    folderId: 'folder_work',
-    createdAt: now - 1000 * 60 * 60 * 30,
-    expiresAt: null,
-  },
-  {
-    id: 'clip_recent_1',
-    kind: 'text',
-    title: 'Project docs link',
-    content: 'https://developer.android.com/develop/ui/views/touch-and-input/creating-input-method',
-    category: 'link',
-    pinned: false,
-    pinOrder: 0,
-    favorite: true,
-    folderId: 'folder_refs',
-    createdAt: now - 1000 * 60 * 14,
-    expiresAt: now + 1000 * 60 * 60 * 23,
-  },
-  {
-    id: 'clip_recent_2',
-    kind: 'text',
-    title: 'Support contact',
-    content: 'privacy-team@example.org',
-    category: 'email',
-    pinned: false,
-    pinOrder: 0,
-    favorite: false,
-    folderId: 'folder_personal',
-    createdAt: now - 1000 * 60 * 52,
-    expiresAt: now + 1000 * 60 * 60 * 22,
-  },
-  {
-    id: 'clip_recent_3',
-    kind: 'text',
-    title: 'Devanagari greeting',
-    content: 'नमस्ते, भोलि बिहान भेटौँ। धन्यवाद।',
-    category: 'text',
-    pinned: false,
-    pinOrder: 0,
-    favorite: false,
-    folderId: null,
-    createdAt: now - 1000 * 60 * 115,
-    expiresAt: now + 1000 * 60 * 60 * 20,
-  },
-];
+export const DEFAULT_SHORTCUTS: TextShortcut[] = [];
 
-export const DEFAULT_SHORTCUTS: TextShortcut[] = [
-  {
-    id: 'sc_1',
-    trigger: ';;sig',
-    expansion: 'Best regards,\nKora User',
-    folder: 'Email',
-  },
-  {
-    id: 'sc_2',
-    trigger: ';;addr',
-    expansion: '240 Mercer Street, Apt 4B, New York, NY 10012',
-    folder: 'Personal',
-  },
-  {
-    id: 'sc_3',
-    trigger: ';;omw',
-    expansion: 'On my way — should be there in about 10 minutes.',
-    folder: 'Replies',
-  },
-  {
-    id: 'sc_4',
-    trigger: ';;nm',
-    expansion: 'नमस्ते, म सन्चै छु। धन्यवाद!',
-    folder: 'Nepali',
-  },
-];
-
-export const DEFAULT_PERSONAL_DICTIONARY: string[] = [
-  'Kora',
-  'InputMethodService',
-  'Keystore',
-  'Devanagari',
-  'Kathmandu',
-  'commitContent',
-  'नमस्ते',
-  'धन्यवाद',
-];
+export const DEFAULT_PERSONAL_DICTIONARY: string[] = [];

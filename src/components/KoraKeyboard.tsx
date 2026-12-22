@@ -671,7 +671,7 @@ export function KoraKeyboard({
           <div className="space-y-1.5">
             {clipboardEntries.length === 0 ? (
               <p className="py-6 text-center text-[13px]" style={{ color: panelMuted }}>
-                Clipboard history is empty. Copy text in the editor or import a screenshot.
+                No saved clips yet.
               </p>
             ) : (
               clipboardEntries.slice(0, 8).map((entry) => (
@@ -1148,17 +1148,17 @@ export function KoraKeyboard({
           {scrubIndicator ? (
             <span className="text-[12px] font-medium opacity-90">{scrubIndicator}</span>
           ) : isPasswordField ? (
-            <span className="text-[12px] opacity-80">
-              Password field · Suggestions, learning, and clipboard capture off
+            <span className="text-[12px] opacity-75">
+              Password mode
             </span>
           ) : incognitoActive ? (
-            <span className="text-[12px] opacity-80">
-              Incognito active · History and learned words paused
+            <span className="text-[12px] opacity-75">
+              Incognito mode
             </span>
           ) : lastAutocorrect && onUndoAutocorrect ? (
             <div className="flex w-full items-center justify-between px-1 text-[12px]">
               <span className="truncate opacity-80">
-                Corrected “{lastAutocorrect.original}” → “{lastAutocorrect.replacement}”
+                “{lastAutocorrect.original}” → “{lastAutocorrect.replacement}”
               </span>
               <button
                 type="button"
@@ -1181,8 +1181,8 @@ export function KoraKeyboard({
                 </button>
               ))}
               {suggestionResult.words.length === 0 && (
-                <span className="text-[12px] opacity-55">
-                  {LANGUAGE_META[settings.activeLanguage].layoutNote}
+                <span className="text-[11px] opacity-40">
+                  {LANGUAGE_META[settings.activeLanguage].nativeName}
                 </span>
               )}
             </div>

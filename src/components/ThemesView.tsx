@@ -45,7 +45,6 @@ export function ThemesView({
   const fileRef = useRef<HTMLInputElement>(null);
   const [newName, setNewName] = useState('');
   const [activeTab, setActiveTab] = useState<'colors' | 'geometry' | 'photo'>('colors');
-  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
 
   const patchTheme = (patch: Partial<KeyboardTheme>) => {
     onUpdateTheme({ ...activeTheme, ...patch });
@@ -61,11 +60,7 @@ export function ThemesView({
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setUploadNotice('Please select a PNG, JPEG, or WebP image file.');
-      return;
-    }
+    if (!file || !file.type.startsWith('image/')) return;
     const reader = new FileReader();
     reader.onload = async () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
@@ -92,52 +87,15 @@ export function ThemesView({
       };
       patchTheme({ photo: nextPhoto, keyOpacity: Math.min(activeTheme.keyOpacity, 0.76) });
       setActiveTab('photo');
-      setUploadNotice(`Applied “${nextPhoto.label}” locally. It never leaves this device.`);
     };
     reader.readAsDataURL(file);
     e.target.value = '';
   };
 
   return (
-    <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:py-8">
-      <div className="mb-6 flex flex-col gap-4 border-b border-[var(--hairline)] pb-5 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="text-[12px] text-[var(--ink-muted)]">
-            Local theme engine · Selected photos stay on device
-          </p>
-          <h1 className="mt-1 text-[28px] font-semibold tracking-tight text-[var(--ink)] sm:text-[32px]">
-            Themes & photo backgrounds
-          </h1>
-        </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const trimmed = newName.trim();
-            if (!trimmed) return;
-            onCreateCustomTheme(trimmed, activeTheme);
-            setNewName('');
-          }}
-          className="flex items-center gap-2"
-        >
-          <input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="New custom theme name…"
-            className="h-[38px] w-48 rounded-md border border-[var(--hairline)] bg-[var(--surface)] px-3 text-[13px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--ink)] sm:w-56"
-          />
-          <button
-            type="submit"
-            className="inline-flex h-[38px] items-center gap-1.5 rounded-md bg-[var(--action-bg)] px-3.5 text-[13px] font-semibold text-[var(--action-fg)] whitespace-nowrap hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" />
-            Save copy
-          </button>
-        </form>
-      </div>
-
-      {/* Preset & Custom Gallery Strip */}
-      <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+    <div className="mx-auto max-w-5xl px-3 py-4 sm:px-5 sm:py-6">
+      {/* Compact theme preset scroller */}
+      <div className="mb-5 flex gap-2 overflow-x-auto pb-1">
         {allThemes.map((t) => {
           const active = t.id === activeTheme.id;
           return (
@@ -145,14 +103,14 @@ export function ThemesView({
               key={t.id}
               type="button"
               onClick={() => onSelectTheme(t.id)}
-              className={`group flex flex-col gap-2 rounded-lg border p-2 text-left transition-colors ${
+              className={`flex w-[108px] shrink-0 flex-col gap-1.5 rounded-2xl border p-2 text-left transition-colors ${
                 active
                   ? 'border-[var(--ink)] bg-[var(--surface)]'
                   : 'border-[var(--hairline)] bg-[var(--surface)]/60 hover:border-[var(--ink-muted)]'
               }`}
             >
               <div
-                className="relative flex h-12 w-full items-end gap-1 overflow-hidden rounded p-1.5"
+                className="relative flex h-11 w-full items-end gap-1 overflow-hidden rounded-lg p-1.5"
                 style={{ backgroundColor: t.boardBg }}
               >
                 {t.photo && (
@@ -163,57 +121,43 @@ export function ThemesView({
                     className="absolute inset-0 h-full w-full object-cover opacity-55"
                   />
                 )}
-                <span className="relative h-3.5 flex-1 rounded-sm" style={{ backgroundColor: t.keyBg, opacity: t.keyOpacity }} />
-                <span className="relative h-3.5 flex-1 rounded-sm" style={{ backgroundColor: t.keyBg, opacity: t.keyOpacity }} />
-                <span className="relative h-3.5 w-5 rounded-sm" style={{ backgroundColor: t.accentBg }} />
+                <span className="relative h-3 flex-1 rounded-sm" style={{ backgroundColor: t.keyBg, opacity: t.keyOpacity }} />
+                <span className="relative h-3 flex-1 rounded-sm" style={{ backgroundColor: t.keyBg, opacity: t.keyOpacity }} />
+                <span className="relative h-3 w-4 rounded-sm" style={{ backgroundColor: t.accentBg }} />
               </div>
-              <div className="min-w-0">
-                <p className="truncate text-[12px] font-medium text-[var(--ink)]">{t.name}</p>
-                <p className="text-[11px] text-[var(--ink-muted)]">
-                  {t.isPreset ? 'Preset' : 'Custom'}
-                  {t.photo ? ' · Photo' : ''}
-                </p>
-              </div>
+              <p className="truncate text-[12px] font-medium text-[var(--ink)]">{t.name}</p>
             </button>
           );
         })}
       </div>
 
-      {/* Live Preview + Editor Split */}
-      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-        {/* Live Keyboard Preview */}
+      {/* Preview + Controls */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          <div className="mb-3 flex items-center justify-between">
-            <div className="text-[13px] font-medium text-[var(--ink)]">
-              Live preview · {activeTheme.name}
-            </div>
-            <div className="flex items-center gap-3">
-              {activeTheme.isPreset ? (
-                <button
-                  type="button"
-                  onClick={() => onResetPresetTheme(activeTheme.id)}
-                  className="inline-flex items-center gap-1 text-[12px] text-[var(--ink-muted)] hover:text-[var(--ink)]"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Reset preset
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onDeleteCustomTheme(activeTheme.id)}
-                  className="inline-flex items-center gap-1 text-[12px] text-red-700 dark:text-red-400 hover:underline"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete custom
-                </button>
-              )}
-            </div>
+          <div className="mb-2 flex items-center justify-between px-1">
+            <span className="text-[13px] font-semibold text-[var(--ink)]">{activeTheme.name}</span>
+            {activeTheme.isPreset ? (
+              <button
+                type="button"
+                onClick={() => onResetPresetTheme(activeTheme.id)}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-[12px] text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onDeleteCustomTheme(activeTheme.id)}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-[12px] text-red-500 hover:bg-red-500/10"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
+            )}
           </div>
 
-          <div className="overflow-hidden rounded-[22px] border border-[var(--hairline)] bg-[var(--surface)] shadow-sm">
-            <div className="border-b border-[var(--hairline)] bg-[var(--canvas)] px-4 py-3 text-[13px] text-[var(--ink-muted)]">
-              Tap keys below to test contrast, spacing, and sound against this theme.
-            </div>
+          <div className="overflow-hidden rounded-2xl border border-[var(--hairline)] bg-[var(--surface)]">
             <KoraKeyboard
               theme={activeTheme}
               allThemes={allThemes}
@@ -248,30 +192,49 @@ export function ThemesView({
             />
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-[var(--ink-muted)] tabular-nums">
-            <span>Height {activeTheme.boardHeightPx}px</span>
-            <span>Radius {activeTheme.keyRadius}px</span>
-            <span>Gap {activeTheme.keyGapX}/{activeTheme.keyGapY}px</span>
-            <span>Font {activeTheme.fontSizePx}px</span>
-            <span>Opacity {Math.round(activeTheme.keyOpacity * 100)}%</span>
-          </div>
+          {/* Save custom copy */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = newName.trim();
+              if (!trimmed) return;
+              onCreateCustomTheme(trimmed, activeTheme);
+              setNewName('');
+            }}
+            className="mt-3 flex items-center gap-2"
+          >
+            <input
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="Save copy as..."
+              className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-3.5 text-[14px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--ink)]"
+            />
+            <button
+              type="submit"
+              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--action-bg)] px-4 text-[13px] font-semibold text-[var(--action-fg)] hover:opacity-90"
+            >
+              <Plus className="h-4 w-4" />
+              Save
+            </button>
+          </form>
         </div>
 
-        {/* Controls Column */}
-        <div className="lg:col-span-5">
-          <div className="mb-5 flex items-center gap-1 rounded-lg bg-[var(--surface-subtle)] p-1">
+        {/* Customization Controls */}
+        <div className="rounded-2xl border border-[var(--hairline)] bg-[var(--surface)] p-4 lg:col-span-5">
+          <div className="mb-4 flex items-center gap-1 rounded-xl bg-[var(--surface-subtle)] p-1">
             {(
               [
                 ['colors', 'Colors'],
-                ['geometry', 'Geometry'],
-                ['photo', 'Photo background'],
+                ['geometry', 'Size'],
+                ['photo', 'Photo'],
               ] as const
             ).map(([tab, label]) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setActiveTab(tab)}
-                className={`flex-1 rounded-md py-2 text-[13px] whitespace-nowrap transition-colors ${
+                className={`min-h-[38px] flex-1 rounded-lg text-[13px] transition-colors ${
                   activeTab === tab
                     ? 'bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-sm'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -283,27 +246,25 @@ export function ThemesView({
           </div>
 
           {activeTab === 'colors' && (
-            <div className="divide-y divide-[var(--hairline)] border-t border-b border-[var(--hairline)]">
+            <div className="divide-y divide-[var(--hairline)]">
               {(
                 [
-                  ['boardBg', 'Keyboard background'],
-                  ['keyBg', 'Key surface'],
+                  ['boardBg', 'Background'],
+                  ['keyBg', 'Keys'],
                   ['keyText', 'Key text'],
-                  ['specialKeyBg', 'Special key surface'],
-                  ['specialKeyText', 'Special key text'],
-                  ['accentBg', 'Enter / active key'],
-                  ['accentText', 'Enter / active text'],
+                  ['specialKeyBg', 'Special keys'],
+                  ['specialKeyText', 'Special text'],
+                  ['accentBg', 'Enter key'],
+                  ['accentText', 'Enter text'],
                   ['keyBorderColor', 'Key border'],
-                  ['toolbarBg', 'Toolbar surface'],
-                  ['suggestionBg', 'Suggestion strip'],
-                  ['pressedBg', 'Pressed state'],
+                  ['toolbarBg', 'Toolbar'],
                 ] as [keyof KeyboardTheme, string][]
               ).map(([prop, label]) => (
-                <div key={prop} className="flex items-center justify-between py-2.5">
-                  <label htmlFor={`color-${prop}`} className="text-[13px] text-[var(--ink)]">
+                <div key={prop} className="flex min-h-[46px] items-center justify-between py-2">
+                  <label htmlFor={`color-${prop}`} className="text-[14px] text-[var(--ink)]">
                     {label}
                   </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5">
                     <span className="font-mono text-[12px] text-[var(--ink-muted)] uppercase">
                       {String(activeTheme[prop])}
                     </span>
@@ -312,52 +273,25 @@ export function ThemesView({
                       type="color"
                       value={String(activeTheme[prop])}
                       onChange={(e) => patchTheme({ [prop]: e.target.value })}
-                      className="h-7 w-9 cursor-pointer rounded border border-[var(--hairline)] bg-transparent p-0.5"
+                      className="h-8 w-10 cursor-pointer rounded-lg border border-[var(--hairline)] bg-transparent p-0.5"
                     />
                   </div>
                 </div>
               ))}
-              <div className="flex items-center justify-between py-3">
-                <span className="text-[13px] text-[var(--ink)]">Tone polarity</span>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => patchTheme({ isDark: true })}
-                    className={`rounded border px-3 py-1 text-[12px] ${
-                      activeTheme.isDark
-                        ? 'border-[var(--ink)] bg-[var(--action-bg)] text-[var(--action-fg)]'
-                        : 'border-[var(--hairline)] text-[var(--ink-muted)]'
-                    }`}
-                  >
-                    Dark keys
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => patchTheme({ isDark: false })}
-                    className={`rounded border px-3 py-1 text-[12px] ${
-                      !activeTheme.isDark
-                        ? 'border-[var(--ink)] bg-[var(--action-bg)] text-[var(--action-fg)]'
-                        : 'border-[var(--hairline)] text-[var(--ink-muted)]'
-                    }`}
-                  >
-                    Light keys
-                  </button>
-                </div>
-              </div>
             </div>
           )}
 
           {activeTab === 'geometry' && (
-            <div className="space-y-5">
+            <div className="space-y-5 py-1">
               {(
                 [
+                  ['boardHeightPx', 'Height', 210, 340, 2, 'px'],
                   ['keyRadius', 'Corner radius', 0, 18, 1, 'px'],
-                  ['keyBorderWidth', 'Key border width', 0, 2, 0.5, 'px'],
-                  ['keyGapX', 'Horizontal key spacing', 2, 10, 1, 'px'],
-                  ['keyGapY', 'Vertical row spacing', 3, 14, 1, 'px'],
-                  ['boardHeightPx', 'Keyboard height', 210, 340, 2, 'px'],
-                  ['fontSizePx', 'Key font size', 14, 23, 1, 'px'],
-                  ['keyOpacity', 'Key transparency', 0.35, 1, 0.05, ''],
+                  ['keyGapX', 'Horizontal gap', 2, 10, 1, 'px'],
+                  ['keyGapY', 'Row gap', 3, 14, 1, 'px'],
+                  ['fontSizePx', 'Font size', 14, 23, 1, 'px'],
+                  ['keyBorderWidth', 'Border width', 0, 2, 0.5, 'px'],
+                  ['keyOpacity', 'Key opacity', 0.35, 1, 0.05, ''],
                 ] as [keyof KeyboardTheme, string, number, number, number, string][]
               ).map(([prop, label, min, max, step, unit]) => {
                 const val = Number(activeTheme[prop]);
@@ -379,7 +313,7 @@ export function ThemesView({
                       step={step}
                       value={val}
                       onChange={(e) => patchTheme({ [prop]: Number(e.target.value) })}
-                      className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--hairline)] accent-[var(--ink)]"
+                      className="h-2 w-full cursor-pointer appearance-none rounded-full bg-[var(--hairline)] accent-[var(--ink)]"
                     />
                   </div>
                 );
@@ -388,7 +322,7 @@ export function ThemesView({
           )}
 
           {activeTab === 'photo' && (
-            <div className="space-y-5">
+            <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   ref={fileRef}
@@ -400,61 +334,53 @@ export function ThemesView({
                 <button
                   type="button"
                   onClick={() => fileRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-[var(--action-bg)] px-3.5 py-2 text-[13px] font-semibold text-[var(--action-fg)] hover:opacity-90"
+                  className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--action-bg)] px-4 text-[13px] font-semibold text-[var(--action-fg)] hover:opacity-90"
                 >
                   <Upload className="h-4 w-4" />
-                  {activeTheme.photo ? 'Replace photo' : 'Choose local photo'}
+                  {activeTheme.photo ? 'Replace photo' : 'Choose photo'}
                 </button>
                 {activeTheme.photo && (
                   <button
                     type="button"
                     onClick={() => patchTheme({ photo: null, keyOpacity: 1 })}
-                    className="rounded-md border border-[var(--hairline)] px-3 py-2 text-[13px] text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+                    className="inline-flex h-11 items-center rounded-xl border border-[var(--hairline)] px-4 text-[13px] text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
                   >
-                    Remove photo
+                    Remove
                   </button>
                 )}
               </div>
-              {uploadNotice && (
-                <p className="text-[12px] text-[var(--ink-muted)]">{uploadNotice}</p>
-              )}
 
-              <div>
-                <p className="mb-2 text-[12px] text-[var(--ink-muted)]">
-                  Bundled monochrome textures
-                </p>
-                <div className="grid grid-cols-3 gap-2">
-                  {SAMPLE_PHOTO_BACKGROUNDS.map((sample) => {
-                    const selected = activeTheme.photo?.id === sample.id;
-                    return (
-                      <button
-                        key={sample.id}
-                        type="button"
-                        onClick={() =>
-                          patchTheme({
-                            photo: { ...sample },
-                            keyOpacity: Math.min(activeTheme.keyOpacity, 0.78),
-                          })
-                        }
-                        className={`overflow-hidden rounded-md border text-left ${
-                          selected
-                            ? 'border-[var(--ink)]'
-                            : 'border-[var(--hairline)] hover:border-[var(--ink-muted)]'
-                        }`}
-                      >
-                        <img
-                          src={sample.sourceUrl}
-                          alt={sample.label}
-                          referrerPolicy="no-referrer"
-                          className="h-14 w-full object-cover"
-                        />
-                        <p className="truncate px-1.5 py-1 text-[11px] text-[var(--ink)]">
-                          {sample.label}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="grid grid-cols-3 gap-2">
+                {SAMPLE_PHOTO_BACKGROUNDS.map((sample) => {
+                  const selected = activeTheme.photo?.id === sample.id;
+                  return (
+                    <button
+                      key={sample.id}
+                      type="button"
+                      onClick={() =>
+                        patchTheme({
+                          photo: { ...sample },
+                          keyOpacity: Math.min(activeTheme.keyOpacity, 0.78),
+                        })
+                      }
+                      className={`overflow-hidden rounded-xl border text-left ${
+                        selected
+                          ? 'border-[var(--ink)]'
+                          : 'border-[var(--hairline)] hover:border-[var(--ink-muted)]'
+                      }`}
+                    >
+                      <img
+                        src={sample.sourceUrl}
+                        alt={sample.label}
+                        referrerPolicy="no-referrer"
+                        className="h-14 w-full object-cover"
+                      />
+                      <p className="truncate px-1.5 py-1 text-[11px] text-[var(--ink)]">
+                        {sample.label}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
 
               {activeTheme.photo && (
@@ -462,11 +388,9 @@ export function ThemesView({
                   {(
                     [
                       ['zoom', 'Zoom', 1, 2.2, 0.02, 'x'],
-                      ['offsetX', 'Horizontal position', -50, 50, 1, '%'],
-                      ['offsetY', 'Vertical position', -50, 50, 1, '%'],
                       ['brightness', 'Brightness', 0.35, 1.45, 0.02, ''],
                       ['blurPx', 'Blur', 0, 16, 1, 'px'],
-                      ['scrimOpacity', 'Background dimming', 0, 0.85, 0.02, ''],
+                      ['scrimOpacity', 'Dimming', 0, 0.85, 0.02, ''],
                     ] as [keyof PhotoBackgroundConfig, string, number, number, number, string][]
                   ).map(([prop, label, min, max, step, unit]) => {
                     const val = Number(activeTheme.photo?.[prop] ?? 0);
@@ -487,49 +411,13 @@ export function ThemesView({
                           step={step}
                           value={val}
                           onChange={(e) => patchPhoto({ [prop]: Number(e.target.value) })}
-                          className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--hairline)] accent-[var(--ink)]"
+                          className="h-2 w-full cursor-pointer appearance-none rounded-full bg-[var(--hairline)] accent-[var(--ink)]"
                         />
                       </div>
                     );
                   })}
-
-                  <div className="flex items-center justify-between">
-                    <span className="text-[13px]">Overlay tint</span>
-                    <div className="flex gap-1.5">
-                      {(['#000000', '#ffffff'] as const).map((color) => (
-                        <button
-                          key={color}
-                          type="button"
-                          onClick={() => patchPhoto({ scrimColor: color })}
-                          className={`rounded border px-3 py-1 text-[12px] ${
-                            activeTheme.photo?.scrimColor === color
-                              ? 'border-[var(--ink)] bg-[var(--action-bg)] text-[var(--action-fg)]'
-                              : 'border-[var(--hairline)] text-[var(--ink-muted)]'
-                          }`}
-                        >
-                          {color === '#000000' ? 'Dark scrim' : 'Light scrim'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <label className="flex cursor-pointer items-center justify-between">
-                    <span className="text-[13px]">Readability key text shadow</span>
-                    <input
-                      type="checkbox"
-                      checked={activeTheme.photo.readabilityOverlay}
-                      onChange={(e) => patchPhoto({ readabilityOverlay: e.target.checked })}
-                      className="h-4 w-4 accent-[var(--ink)]"
-                    />
-                  </label>
                 </div>
               )}
-
-              <p className="text-[12px] leading-relaxed text-[var(--ink-muted)]">
-                On Android, Kora Keys uses the system Photo Picker (`PickVisualMedia`) so no
-                full-gallery permission is requested. Selected photos remain inside app-private
-                storage and are never uploaded.
-              </p>
             </div>
           )}
         </div>

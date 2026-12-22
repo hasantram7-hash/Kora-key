@@ -3,16 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import JSZip from 'jszip';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AndroidDocsView } from './components/AndroidDocsView';
+import { AppBottomNav, AppTopBar } from './components/AppChrome';
 import { ClipboardView } from './components/ClipboardView';
-import { OnboardingModal } from './components/OnboardingModal';
 import { SettingsView } from './components/SettingsView';
 import { StudioView } from './components/StudioView';
 import { ThemesView } from './components/ThemesView';
-import { TopNav } from './components/TopNav';
-import { ANDROID_PROJECT_FILES } from './data/androidBundle';
 import { INPUT_TYPE_META } from './data/keyboardLayouts';
 import {
   DEFAULT_CLIPBOARD_ENTRIES,
@@ -42,12 +38,12 @@ import type {
 } from './types';
 
 const STORAGE_KEYS = {
-  settings: 'kora_keys_settings_v1',
-  themes: 'kora_keys_themes_v1',
-  clipboard: 'kora_keys_clipboard_v1',
-  folders: 'kora_keys_folders_v1',
-  shortcuts: 'kora_keys_shortcuts_v1',
-  dictionary: 'kora_keys_dictionary_v1',
+  settings: 'kora_keys_settings_v2',
+  themes: 'kora_keys_themes_v2',
+  clipboard: 'kora_keys_clipboard_v2',
+  folders: 'kora_keys_folders_v2',
+  shortcuts: 'kora_keys_shortcuts_v2',
+  dictionary: 'kora_keys_dictionary_v2',
 };
 
 interface SimulatedMessage {
@@ -100,17 +96,14 @@ export default function App() {
     replacement: string;
   } | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const [exporting, setExporting] = useState(false);
   const bannerTimerRef = useRef<number | null>(null);
 
   const showBanner = (message: string) => {
     setStatusBanner(message);
     if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
-    bannerTimerRef.current = window.setTimeout(() => setStatusBanner(null), 4200);
+    bannerTimerRef.current = window.setTimeout(() => setStatusBanner(null), 3200);
   };
 
-  // Sync dual-theme shell class on <html>
   useEffect(() => {
     const root = document.documentElement;
     if (settings.shellAppearance === 'dark') {
@@ -120,7 +113,6 @@ export default function App() {
     }
   }, [settings.shellAppearance]);
 
-  // Persist local state
   useEffect(() => saveJson(STORAGE_KEYS.settings, settings), [settings]);
   useEffect(() => saveJson(STORAGE_KEYS.themes, themes), [themes]);
   useEffect(() => saveJson(STORAGE_KEYS.clipboard, clipboardEntries), [clipboardEntries]);
@@ -128,7 +120,6 @@ export default function App() {
   useEffect(() => saveJson(STORAGE_KEYS.shortcuts, shortcuts), [shortcuts]);
   useEffect(() => saveJson(STORAGE_KEYS.dictionary, personalDictionary), [personalDictionary]);
 
-  // Hydrate image blobs from IndexedDB on load
   useEffect(() => {
     let cancelled = false;
     const keys = clipboardEntries
@@ -166,7 +157,6 @@ export default function App() {
     setSettings((prev) => ({ ...prev, sound: { ...prev.sound, ...patch } }));
   };
 
-  // Text editing operations mirroring Android InputConnection
   const handleInsertText = (insertion: string) => {
     setLastAutocorrect(null);
     const before = textValue.slice(0, selectionStart);
@@ -247,7 +237,7 @@ export default function App() {
       },
     ]);
     if (meta.isSensitive) {
-      showBanner('Password submitted in simulator. Not learned or saved to clipboard.');
+      showBanner('Password not saved or learned.');
     }
     setTextValue('');
     setSelectionStart(0);
@@ -310,8 +300,8 @@ export default function App() {
     if (fromSensitive || incognitoActive) {
       showBanner(
         fromSensitive
-          ? 'Blocked: password-field text is never saved to clipboard history.'
-          : 'Incognito active: copied text was not saved to clipboard history.'
+          ? 'Password text blocked from clipboard.'
+          : 'Incognito on — not saved to clipboard.'
       );
       return;
     }
@@ -321,7 +311,7 @@ export default function App() {
       // Ignore iframe clipboard restriction
     }
     void addTextClip(text.slice(0, 32), text, null, false);
-    showBanner('Saved to local clipboard vault.');
+    showBanner('Saved to clipboard.');
   };
 
   const handleCutSelection = () => {
@@ -358,7 +348,7 @@ export default function App() {
       const entry: ClipboardEntry = {
         id: `clip_${now}_${Math.random().toString(36).slice(2, 6)}`,
         kind: 'image',
-        title: customTitle || file.name.replace(/\.[^.]+$/, '') || 'Imported screenshot',
+        title: customTitle || file.name.replace(/\.[^.]+$/, '') || 'Image',
         content: '',
         category: 'image',
         pinned: false,
@@ -376,7 +366,7 @@ export default function App() {
         imageDimensions: dims,
       };
       setClipboardEntries((prev) => [entry, ...prev]);
-      showBanner(`Imported “${entry.title}” locally into the image clipboard.`);
+      showBanner('Image added to clipboard.');
     };
     reader.readAsDataURL(file);
   };
@@ -386,21 +376,18 @@ export default function App() {
     if (entry.kind === 'text') {
       handleInsertText(entry.content);
       setRoute('studio');
-      showBanner(`Inserted “${entry.title}”.`);
       return;
     }
 
     const imageUrl = entry.imageBlobKey ? imageBlobCache[entry.imageBlobKey] : undefined;
     if (!meta.acceptsImages) {
       setRoute('studio');
-      showBanner(
-        `${meta.label} fields do not accept inline images. Android falls back to a share sheet (switch to Rich Chat to test commitContent()).`
-      );
+      showBanner(`Switch to Chat mode to insert images.`);
       return;
     }
 
     if (!imageUrl) {
-      showBanner('Image data unavailable in local storage.');
+      showBanner('Image unavailable.');
       return;
     }
 
@@ -417,7 +404,6 @@ export default function App() {
       },
     ]);
     setRoute('studio');
-    showBanner(`Inserted “${entry.title}” via simulated InputConnection.commitContent().`);
   };
 
   const handleTogglePin = (id: string) => {
@@ -513,57 +499,45 @@ export default function App() {
     setSettings(DEFAULT_SETTINGS);
     setThemes(PRESET_THEMES);
     setClipboardEntries([]);
-    setFolders(DEFAULT_FOLDERS);
-    setShortcuts(DEFAULT_SHORTCUTS);
+    setFolders([]);
+    setShortcuts([]);
     setPersonalDictionary([]);
     setImageBlobCache({});
     setMessages([]);
     setTextValue('');
     setSelectionStart(0);
     setSelectionEnd(0);
-    showBanner('All local data cleared.');
+    showBanner('All local data deleted.');
   };
 
-  const handleExportZip = async () => {
-    setExporting(true);
-    try {
-      const zip = new JSZip();
-      for (const file of ANDROID_PROJECT_FILES) {
-        zip.file(file.path, file.content);
-      }
-      zip.file(
-        'themes/active-kora-theme.json',
-        JSON.stringify(activeTheme, null, 2)
-      );
-      zip.file(
-        'shortcuts/exported-shortcuts.json',
-        JSON.stringify(shortcuts, null, 2)
-      );
-      const blob = await zip.generateAsync({ type: 'blob' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'kora-keys-android.zip';
-      a.click();
-      URL.revokeObjectURL(url);
-      showBanner('Exported kora-keys-android.zip (includes Kotlin source, docs, theme & shortcuts).');
-    } catch {
-      showBanner('Could not generate ZIP export in this browser context.');
-    } finally {
-      setExporting(false);
-    }
-  };
+  const isStudioRoute = route === 'studio';
 
   return (
-    <div className="min-h-screen bg-[var(--canvas)] text-[var(--ink)]">
-      <TopNav
+    <div
+      className={`flex flex-col bg-[var(--canvas)] text-[var(--ink)] ${
+        isStudioRoute ? 'h-[100dvh] overflow-hidden md:min-h-screen md:h-auto md:overflow-visible' : 'min-h-[100dvh]'
+      }`}
+    >
+      <AppTopBar
         route={route}
+        appearance={settings.shellAppearance}
+        incognitoActive={incognitoActive}
         onNavigate={setRoute}
-        onExportZip={handleExportZip}
-        exporting={exporting}
+        onToggleIncognito={() => setIncognitoActive((p) => !p)}
+        onToggleAppearance={() =>
+          updateSettings({
+            shellAppearance: settings.shellAppearance === 'dark' ? 'light' : 'dark',
+          })
+        }
       />
 
-      <main className="kora-panel-enter">
+      <main
+        className={`flex-1 ${
+          isStudioRoute
+            ? 'flex min-h-0 flex-col pb-[60px] md:pb-8'
+            : 'kora-panel-enter pb-[76px] md:pb-10'
+        }`}
+      >
         {route === 'studio' && (
           <StudioView
             theme={activeTheme}
@@ -596,19 +570,12 @@ export default function App() {
             onPasteClipboard={handlePasteClipboard}
             onUndoAutocorrect={handleUndoAutocorrect}
             onUpdateSettings={updateSettings}
-            onUpdateSoundEnabled={(enabled) => updateSound({ enabled })}
             onToggleIncognito={() => setIncognitoActive((p) => !p)}
             onAddPersonalWord={handleAddPersonalWord}
             onOpenSettings={() => setRoute('settings')}
             onOpenFullClipboard={() => setRoute('clipboard')}
             onOpenThemes={() => setRoute('themes')}
             onClearMessages={() => setMessages([])}
-            onToggleShellAppearance={() =>
-              updateSettings({
-                shellAppearance: settings.shellAppearance === 'dark' ? 'light' : 'dark',
-              })
-            }
-            onOpenOnboarding={() => setOnboardingOpen(true)}
           />
         )}
 
@@ -636,9 +603,6 @@ export default function App() {
             folders={folders}
             imageBlobCache={imageBlobCache}
             activeInputType={settings.activeInputType}
-            historyLimit={settings.clipboardHistoryLimit}
-            expiryHours={settings.clipboardExpiryHours}
-            encryptEnabled={settings.encryptSensitiveClips}
             onAddTextClip={(t, c, f, p) => {
               void addTextClip(t, c, f, p);
             }}
@@ -702,32 +666,11 @@ export default function App() {
             onClearPersonalDictionary={() => setPersonalDictionary([])}
             onClearClipboardHistory={handleClearHistory}
             onWipeAllLocalData={handleWipeAllLocalData}
-            onOpenOnboarding={() => setOnboardingOpen(true)}
           />
-        )}
-
-        {route === 'docs' && (
-          <AndroidDocsView onExportZip={handleExportZip} exporting={exporting} />
         )}
       </main>
 
-      <OnboardingModal
-        open={onboardingOpen}
-        settings={settings}
-        allThemes={themes}
-        onClose={() => setOnboardingOpen(false)}
-        onComplete={() => updateSettings({ onboardingCompleted: true })}
-        onUpdateSettings={updateSettings}
-        onUpdateSound={updateSound}
-      />
-
-      {/* Quiet local footer */}
-      <footer className="mt-12 border-t border-[var(--hairline)] py-6">
-        <div className="mx-auto flex max-w-[1400px] flex-col items-start justify-between gap-2 px-4 text-[12px] text-[var(--ink-muted)] sm:flex-row sm:items-center sm:px-6">
-          <span>Kora Keys · Offline-first · Zero Firebase · Permissive licenses only</span>
-          <span>Local browser storage active for themes, clipboard vault, shortcuts, and dictionary</span>
-        </div>
-      </footer>
+      <AppBottomNav route={route} onNavigate={setRoute} />
     </div>
   );
 }
