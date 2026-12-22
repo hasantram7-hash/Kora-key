@@ -22,6 +22,7 @@ enum class KeyboardMode(val label: String) {
     STANDARD("Standard"),
     ONE_HAND_LEFT("One-hand left"),
     ONE_HAND_RIGHT("One-hand right"),
+    FLOATING("Floating"),
     COMPACT("Compact"),
     SPLIT("Split"),
     NUMPAD("Numpad"),

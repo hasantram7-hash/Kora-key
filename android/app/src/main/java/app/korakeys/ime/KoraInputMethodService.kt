@@ -4,15 +4,18 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputConnection
 import app.korakeys.KoraApplication
 import app.korakeys.app.MainActivity
 import app.korakeys.clipboard.ClipboardEntity
+import app.korakeys.clipboard.DictionaryWordEntity
 import app.korakeys.clipboard.ImageCommitHelper
 import app.korakeys.engine.KeyKind
 import app.korakeys.engine.KeySpec
@@ -56,6 +59,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
     private var personalWords: Set<String> = emptySet()
     private var shortcutMap: Map<String, String> = emptyMap()
     private var lastPrefixLength: Int = 0
+    private var lastAutocorrect: Pair<String, String>? = null // original -> corrected
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         if (activePolicy.shouldDisableClipboardCapture) return@OnPrimaryClipChangedListener
@@ -75,6 +79,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
                 encrypt = settings.encryptClipboard,
                 expiryHours = settings.clipboardExpiryHours,
             )
+            app.clipboardRepository.enforceHistoryLimit(settings.clipboardHistoryLimit)
         }
     }
 
@@ -109,6 +114,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
         }
         serviceScope.launch(Dispatchers.IO) {
             app.clipboardRepository.cleanupExpired()
+            app.clipboardRepository.enforceHistoryLimit(settings.clipboardHistoryLimit)
         }
     }
 
@@ -119,9 +125,16 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
         return view
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        keyboardView?.requestLayout()
+        refreshView()
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         activePolicy = EditorInfoPolicy.resolve(info, settings.incognitoMode)
+        lastAutocorrect = null
         keyboardView?.closeDrawers()
         if (!activePolicy.shouldDisableAutoCap && settings.autoCapitalize && settings.language == LanguageId.EN_US) {
             val before = currentInputConnection?.getTextBeforeCursor(4, 0)?.toString().orEmpty()
@@ -134,6 +147,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        lastAutocorrect = null
         currentInputConnection?.finishComposingText()
     }
 
@@ -145,6 +159,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
 
     private fun refreshView() {
         val view = keyboardView ?: return
+        var addableWord: String? = null
         val suggestions = if (activePolicy.shouldDisableSuggestions || !settings.showSuggestions) {
             lastPrefixLength = 0
             emptyList()
@@ -152,6 +167,15 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
             val before = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString().orEmpty()
             val result = OfflineSuggestionEngine.suggest(settings.language, before, personalWords)
             lastPrefixLength = result.activePrefix.length
+            if (!activePolicy.shouldDisableLearning &&
+                result.activePrefix.length >= 2 &&
+                !result.isCorrection &&
+                result.suggestions.size == 1 &&
+                result.suggestions.first() == result.activePrefix &&
+                personalWords.none { it.equals(result.activePrefix, ignoreCase = true) }
+            ) {
+                addableWord = result.activePrefix
+            }
             result.suggestions
         }
 
@@ -164,6 +188,8 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
             policy = activePolicy,
             suggestions = suggestions,
             clipboardItems = clipboardCache,
+            lastAutocorrectOriginal = lastAutocorrect?.first,
+            addableWord = addableWord,
         )
     }
 
@@ -181,6 +207,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
         when (key.kind) {
             KeyKind.SHIFT -> return
             KeyKind.BACKSPACE -> {
+                lastAutocorrect = null
                 val selected = ic.getSelectedText(0)
                 if (!selected.isNullOrEmpty()) {
                     ic.commitText("", 1)
@@ -190,12 +217,16 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
                 refreshView()
             }
             KeyKind.SPACE -> {
-                if (!tryExpandShortcut(ic, " ")) {
+                if (tryExpandShortcut(ic, " ")) {
+                    lastAutocorrect = null
+                } else if (!tryAutocorrectOnSpace(ic)) {
+                    lastAutocorrect = null
                     ic.commitText(" ", 1)
                 }
                 refreshView()
             }
             KeyKind.ENTER -> {
+                lastAutocorrect = null
                 val action = activePolicy.imeAction
                 if (action != EditorInfo.IME_ACTION_NONE &&
                     action != EditorInfo.IME_ACTION_UNSPECIFIED &&
@@ -207,6 +238,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
                 }
             }
             KeyKind.CHAR -> {
+                lastAutocorrect = null
                 val view = keyboardView
                 val text = if (view?.getShift() != ShiftState.OFF && key.shiftLabel != null) {
                     key.shiftLabel
@@ -227,7 +259,32 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
         }
     }
 
-    private fun tryExpandShortcut(ic: android.view.inputmethod.InputConnection, delimiter: String): Boolean {
+    private fun tryAutocorrectOnSpace(ic: InputConnection): Boolean {
+        if (!settings.autocorrectEnabled ||
+            activePolicy.shouldDisableSuggestions ||
+            activePolicy.isEmailField ||
+            activePolicy.isUriField ||
+            activePolicy.useNumericKeypad
+        ) {
+            return false
+        }
+        val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        val result = OfflineSuggestionEngine.suggest(settings.language, before, personalWords)
+        if (!result.isCorrection || result.activePrefix.length < 3) return false
+        val rawReplacement = result.suggestions.firstOrNull() ?: return false
+        val replacement = if (result.activePrefix.first().isUpperCase()) {
+            rawReplacement.replaceFirstChar { it.titlecase() }
+        } else {
+            rawReplacement
+        }
+        if (replacement == result.activePrefix) return false
+        ic.deleteSurroundingText(result.activePrefix.length, 0)
+        ic.commitText("$replacement ", 1)
+        lastAutocorrect = result.activePrefix to replacement
+        return true
+    }
+
+    private fun tryExpandShortcut(ic: InputConnection, delimiter: String): Boolean {
         if (activePolicy.isPasswordOrSensitive || shortcutMap.isEmpty()) return false
         val before = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty()
         val token = before.substringAfterLast(' ').substringAfterLast('\n')
@@ -238,6 +295,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
     }
 
     override fun onCommitText(text: String) {
+        lastAutocorrect = null
         feedbackManager.playKeyFeedback(
             kind = KeyKind.CHAR,
             soundEnabled = settings.soundEnabled,
@@ -258,12 +316,42 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
     }
 
     override fun onSuggestionClick(word: String) {
+        lastAutocorrect = null
         val ic = currentInputConnection ?: return
         if (lastPrefixLength > 0) {
             ic.deleteSurroundingText(lastPrefixLength, 0)
         }
         ic.commitText("$word ", 1)
         refreshView()
+    }
+
+    override fun onUndoAutocorrect() {
+        val pair = lastAutocorrect ?: return
+        lastAutocorrect = null
+        val ic = currentInputConnection ?: return
+        val (original, corrected) = pair
+        val target = "$corrected "
+        val before = ic.getTextBeforeCursor(target.length, 0)?.toString().orEmpty()
+        if (before == target) {
+            ic.deleteSurroundingText(target.length, 0)
+            ic.commitText("$original ", 1)
+        }
+        refreshView()
+    }
+
+    override fun onAddPersonalWord(word: String) {
+        if (activePolicy.shouldDisableLearning) return
+        val trimmed = word.trim()
+        if (trimmed.length < 2) return
+        serviceScope.launch(Dispatchers.IO) {
+            app.database.dictionaryDao().insert(
+                DictionaryWordEntity(
+                    word = trimmed,
+                    languageTag = settings.language.localeTag,
+                    addedAt = System.currentTimeMillis(),
+                )
+            )
+        }
     }
 
     override fun onToolbarClipboard() {
@@ -275,6 +363,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
     }
 
     override fun onToolbarIncognito() {
+        lastAutocorrect = null
         serviceScope.launch {
             app.settingsStore.setIncognito(!settings.incognitoMode)
         }
@@ -291,6 +380,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
             KeyboardMode.STANDARD,
             KeyboardMode.ONE_HAND_LEFT,
             KeyboardMode.ONE_HAND_RIGHT,
+            KeyboardMode.FLOATING,
             KeyboardMode.SPLIT,
             KeyboardMode.COMPACT,
         )
@@ -298,6 +388,12 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
         val next = modes[(idx + 1) % modes.size]
         serviceScope.launch {
             app.settingsStore.setMode(next)
+        }
+    }
+
+    override fun onResetModeStandard() {
+        serviceScope.launch {
+            app.settingsStore.setMode(KeyboardMode.STANDARD)
         }
     }
 
@@ -340,6 +436,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
         app.clipboardRepository.readPlainText(entry)
 
     override fun onLanguageSwitch() {
+        lastAutocorrect = null
         val all = LanguageId.entries
         val next = all[(all.indexOf(settings.language) + 1) % all.size]
         keyboardView?.setLayer(KeyboardLayer.ALPHA)

@@ -145,6 +145,53 @@ class ClipboardRepository(
         db.clipboardDao().setPinned(entry.id, nextPinned, if (nextPinned) 0 else entry.pinOrder, nextExpiry)
     }
 
+    suspend fun createFolder(name: String): FolderEntity? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return null
+        val folder = FolderEntity(id = "fld_${UUID.randomUUID()}", name = trimmed.take(32))
+        db.folderDao().upsert(folder)
+        return folder
+    }
+
+    suspend fun deleteFolder(folderId: String) {
+        db.clipboardDao().clearFolder(folderId)
+        db.folderDao().deleteById(folderId)
+    }
+
+    suspend fun updateClip(
+        entry: ClipboardEntity,
+        newTitle: String,
+        newText: String?,
+        newFolderId: String?,
+        encrypt: Boolean,
+    ) {
+        val resolvedTitle = newTitle.trim().ifEmpty { entry.title }
+        if (entry.kind == "image" || newText == null) {
+            db.clipboardDao().upsert(
+                entry.copy(title = resolvedTitle, folderId = newFolderId)
+            )
+            return
+        }
+        val trimmedText = newText.trim()
+        if (trimmedText.isEmpty()) {
+            db.clipboardDao().upsert(
+                entry.copy(title = resolvedTitle, folderId = newFolderId)
+            )
+            return
+        }
+        val encrypted = if (encrypt) runCatching { KeystoreCipher.encrypt(trimmedText) }.getOrNull() else null
+        db.clipboardDao().upsert(
+            entry.copy(
+                title = resolvedTitle,
+                plainPreview = if (encrypted == null) trimmedText else null,
+                ciphertextB64 = encrypted?.ciphertextB64,
+                ivB64 = encrypted?.ivB64,
+                category = ClipboardCategoryDetector.detect(trimmedText),
+                folderId = newFolderId,
+            )
+        )
+    }
+
     suspend fun deleteEntry(entry: ClipboardEntity) {
         entry.localImagePath?.let { path -> runCatching { File(path).delete() } }
         db.clipboardDao().deleteById(entry.id)
@@ -154,10 +201,24 @@ class ClipboardRepository(
         db.clipboardDao().deleteExpired(System.currentTimeMillis())
     }
 
+    suspend fun enforceHistoryLimit(limit: Int) {
+        if (limit <= 0) return
+        val recent = db.clipboardDao().getRecent(500)
+        val unpinned = recent.filter { !it.pinned }
+        if (unpinned.size <= limit) return
+        val overflow = unpinned.drop(limit)
+        overflow.forEach { entry ->
+            entry.localImagePath?.let { path -> runCatching { File(path).delete() } }
+        }
+        db.clipboardDao().deleteByIds(overflow.map { it.id })
+    }
+
     suspend fun clearHistoryPreservePins() {
         val all = db.clipboardDao().getRecent(500)
-        all.filter { !it.pinned && it.localImagePath != null }
-            .forEach { runCatching { File(it.localImagePath!!).delete() } }
+        all.filter { !it.pinned }
+            .forEach { entry ->
+                entry.localImagePath?.let { path -> runCatching { File(path).delete() } }
+            }
         db.clipboardDao().clearHistoryPreservePins()
     }
 

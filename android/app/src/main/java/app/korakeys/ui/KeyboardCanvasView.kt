@@ -1,6 +1,7 @@
 package app.korakeys.ui
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -8,6 +9,7 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
@@ -38,11 +40,14 @@ class KeyboardCanvasView(
         fun onCommitText(text: String)
         fun onCursorMove(delta: Int)
         fun onSuggestionClick(word: String)
+        fun onUndoAutocorrect()
+        fun onAddPersonalWord(word: String)
         fun onToolbarClipboard()
         fun onToolbarEmoji()
         fun onToolbarIncognito()
         fun onToolbarNumberRow()
         fun onToolbarModeCycle()
+        fun onResetModeStandard()
         fun onToolbarOpenSettings()
         fun onClipboardItemClick(entry: ClipboardEntity)
         fun onRequestReadClipText(entry: ClipboardEntity): String
@@ -67,16 +72,23 @@ class KeyboardCanvasView(
     private var incognito: Boolean = false
     private var policy: FieldPolicy? = null
     private var suggestions: List<String> = emptyList()
+    private var lastAutocorrectOriginal: String? = null
+    private var addableWord: String? = null
     private var clipboardItems: List<ClipboardEntity> = emptyList()
     private var drawerMode: DrawerMode = DrawerMode.NONE
 
     private val keyHits = mutableListOf<HitBox>()
     private val toolbarHits = mutableListOf<ToolbarHit>()
     private val suggestionHits = mutableListOf<SimpleHit>()
+    private var undoChipRect: RectF? = null
+    private var addWordChipRect: RectF? = null
     private val drawerHits = mutableListOf<SimpleHit>()
     private val altPopupHits = mutableListOf<Pair<RectF, String>>()
+    private val boardFrameRect = RectF()
+    private val clipPath = Path()
 
     private var activeKey: HitBox? = null
+    private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var altPopupKey: KeySpec? = null
     private var spaceDownX: Float = 0f
     private var spaceLastStep: Int = 0
@@ -84,6 +96,7 @@ class KeyboardCanvasView(
     private var lastShiftTapMs: Long = 0L
 
     private var loadedPhotoPath: String? = null
+    private var loadedPhotoBlur: Float = -1f
     private var photoBitmap: Bitmap? = null
     private val photoRect = RectF()
     private val photoSrcRect = Rect()
@@ -113,15 +126,6 @@ class KeyboardCanvasView(
         "📋", "📌", "📷", "☕", "🌿", "⛰️", "☀️", "।",
     )
 
-    private val toolbarItems = listOf(
-        "clip" to "Clips",
-        "emoji" to "Emoji",
-        "num" to "123",
-        "mode" to "Mode",
-        "inc" to "Inc.",
-        "set" to "Set",
-    )
-
     fun updateState(
         theme: KeyboardTheme,
         language: LanguageId,
@@ -131,6 +135,8 @@ class KeyboardCanvasView(
         policy: FieldPolicy,
         suggestions: List<String>,
         clipboardItems: List<ClipboardEntity>,
+        lastAutocorrectOriginal: String? = null,
+        addableWord: String? = null,
     ) {
         this.theme = theme
         this.language = language
@@ -139,6 +145,8 @@ class KeyboardCanvasView(
         this.incognito = incognito
         this.policy = policy
         this.suggestions = suggestions
+        this.lastAutocorrectOriginal = lastAutocorrectOriginal
+        this.addableWord = addableWord
         this.clipboardItems = clipboardItems
         maybeLoadPhotoBitmap()
         requestLayout()
@@ -179,10 +187,31 @@ class KeyboardCanvasView(
         }
     }
 
+    private fun modeButtonLabel(): String = when (mode) {
+        KeyboardMode.STANDARD -> "Mode"
+        KeyboardMode.ONE_HAND_LEFT -> "Left"
+        KeyboardMode.ONE_HAND_RIGHT -> "Right"
+        KeyboardMode.FLOATING -> "Float"
+        KeyboardMode.SPLIT -> "Split"
+        KeyboardMode.COMPACT -> "Small"
+        KeyboardMode.NUMPAD -> "Num"
+    }
+
+    private fun buildToolbarItems(): List<Pair<String, String>> = listOf(
+        "clip" to "Clips",
+        "emoji" to "Emoji",
+        "num" to "123",
+        "mode" to modeButtonLabel(),
+        "inc" to "Inc.",
+        "set" to "Set",
+    )
+
     private fun maybeLoadPhotoBitmap() {
         val path = theme.photo?.localFilePath
-        if (path == loadedPhotoPath) return
+        val blur = theme.photo?.blurRadius ?: 0f
+        if (path == loadedPhotoPath && blur == loadedPhotoBlur) return
         loadedPhotoPath = path
+        loadedPhotoBlur = blur
         photoBitmap?.recycle()
         photoBitmap = null
         if (path.isNullOrBlank()) return
@@ -196,7 +225,20 @@ class KeyboardCanvasView(
                 sample *= 2
             }
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            photoBitmap = BitmapFactory.decodeFile(path, opts)
+            val raw = BitmapFactory.decodeFile(path, opts) ?: return@runCatching
+            // API-independent bilinear downscale blur (safe across Android 8–15, zero extra dependencies)
+            if (blur >= 1f) {
+                val factor = (1f + (blur.coerceIn(0f, 20f) * 0.65f))
+                val smallW = (raw.width / factor).toInt().coerceAtLeast(24)
+                val smallH = (raw.height / factor).toInt().coerceAtLeast(16)
+                val down = Bitmap.createScaledBitmap(raw, smallW, smallH, true)
+                val smoothed = Bitmap.createScaledBitmap(down, raw.width, raw.height, true)
+                if (down !== raw && down !== smoothed) down.recycle()
+                if (smoothed !== raw) raw.recycle()
+                photoBitmap = smoothed
+            } else {
+                photoBitmap = raw
+            }
         }
     }
 
@@ -207,10 +249,21 @@ class KeyboardCanvasView(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val heightScale = if (mode == KeyboardMode.COMPACT) 0.86f else 1f
-        val extraRowPx = if (showNumberRow && layer == KeyboardLayer.ALPHA && mode != KeyboardMode.NUMPAD) 36f else 0f
-        val totalDp = (theme.boardHeightDp + extraRowPx) * heightScale
-        val height = (totalDp * density).toInt().coerceAtLeast((210 * density).toInt())
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val heightScale = when (mode) {
+            KeyboardMode.COMPACT -> 0.86f
+            KeyboardMode.FLOATING -> 0.90f
+            else -> 1f
+        }
+        val extraRowPx = if (showNumberRow && layer == KeyboardLayer.ALPHA && mode != KeyboardMode.NUMPAD) {
+            if (isLandscape) 26f else 36f
+        } else {
+            0f
+        }
+        val baseDp = if (isLandscape) theme.boardHeightDp.coerceAtMost(192f) else theme.boardHeightDp
+        val totalDp = (baseDp + extraRowPx) * heightScale
+        val minDp = if (isLandscape) 168f else 210f
+        val height = (totalDp * density).toInt().coerceAtLeast((minDp * density).toInt())
         setMeasuredDimension(width, height)
     }
 
@@ -219,16 +272,41 @@ class KeyboardCanvasView(
         val w = width.toFloat()
         val h = height.toFloat()
 
+        // Compute outer frame (Floating mode uses a centered rounded window)
+        if (mode == KeyboardMode.FLOATING) {
+            val insetX = w * 0.07f
+            val insetY = 6f * density
+            boardFrameRect.set(insetX, insetY, w - insetX, h - insetY)
+        } else {
+            boardFrameRect.set(0f, 0f, w, h)
+        }
+
+        val frameLeft = boardFrameRect.left
+        val frameTop = boardFrameRect.top
+        val frameRight = boardFrameRect.right
+        val frameBottom = boardFrameRect.bottom
+        val frameW = boardFrameRect.width()
+        val frameH = boardFrameRect.height()
+
+        if (mode == KeyboardMode.FLOATING) {
+            bgPaint.color = Color.TRANSPARENT
+            canvas.drawRect(0f, 0f, w, h, bgPaint)
+            clipPath.reset()
+            clipPath.addRoundRect(boardFrameRect, 14f * density, 14f * density, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(clipPath)
+        }
+
         // 1. Background & optional local photo
         bgPaint.color = theme.boardBg
-        canvas.drawRect(0f, 0f, w, h, bgPaint)
+        canvas.drawRect(boardFrameRect, bgPaint)
 
         val photoCfg = theme.photo
         val bmp = photoBitmap
         if (photoCfg != null && bmp != null && !bmp.isRecycled) {
             val zoom = photoCfg.zoom.coerceIn(1f, 2.2f)
             val srcRatio = bmp.width.toFloat() / bmp.height.toFloat()
-            val dstRatio = w / h
+            val dstRatio = frameW / frameH
             val cropW: Int
             val cropH: Int
             if (srcRatio > dstRatio) {
@@ -238,10 +316,12 @@ class KeyboardCanvasView(
                 cropW = (bmp.width / zoom).toInt().coerceAtLeast(1)
                 cropH = (cropW / dstRatio).toInt().coerceAtMost(bmp.height)
             }
-            val left = ((bmp.width - cropW) / 2).coerceAtLeast(0)
-            val top = ((bmp.height - cropH) / 2).coerceAtLeast(0)
+            val maxLeft = (bmp.width - cropW).coerceAtLeast(0)
+            val maxTop = (bmp.height - cropH).coerceAtLeast(0)
+            val left = (maxLeft * (0.5f + photoCfg.offsetX.coerceIn(-0.5f, 0.5f))).toInt().coerceIn(0, maxLeft)
+            val top = (maxTop * (0.5f + photoCfg.offsetY.coerceIn(-0.5f, 0.5f))).toInt().coerceIn(0, maxTop)
             photoSrcRect.set(left, top, left + cropW, top + cropH)
-            photoRect.set(0f, 0f, w, h)
+            photoRect.set(boardFrameRect)
 
             val bright = photoCfg.brightness.coerceIn(0.35f, 1.5f)
             val cm = ColorMatrix().apply { setScale(bright, bright, bright, 1f) }
@@ -249,32 +329,35 @@ class KeyboardCanvasView(
             canvas.drawBitmap(bmp, photoSrcRect, photoRect, photoPaint)
 
             scrimPaint.color = withAlpha(photoCfg.scrimColor, photoCfg.scrimOpacity)
-            canvas.drawRect(0f, 0f, w, h, scrimPaint)
+            canvas.drawRect(boardFrameRect, scrimPaint)
         }
 
-        val toolbarH = 38f * density
-        val suggestH = 36f * density
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val toolbarH = (if (isLandscape) 32f else 38f) * density
+        val suggestH = (if (isLandscape) 30f else 36f) * density
         dividerPaint.color = withAlpha(theme.keyBorderColor, 0.7f)
         dividerPaint.strokeWidth = 1f * density
 
         // 2. Quick Toolbar Strip
         barPaint.color = if (photoCfg != null) withAlpha(theme.toolbarBg, 0.78f) else theme.toolbarBg
-        canvas.drawRect(0f, 0f, w, toolbarH, barPaint)
-        canvas.drawLine(0f, toolbarH, w, toolbarH, dividerPaint)
+        canvas.drawRect(frameLeft, frameTop, frameRight, frameTop + toolbarH, barPaint)
+        canvas.drawLine(frameLeft, frameTop + toolbarH, frameRight, frameTop + toolbarH, dividerPaint)
 
         toolbarHits.clear()
-        val tbW = w / toolbarItems.size
-        barTextPaint.textSize = 12f * spScale
+        val toolbarItems = buildToolbarItems()
+        val tbW = frameW / toolbarItems.size
+        barTextPaint.textSize = (if (isLandscape) 11f else 12f) * spScale
         toolbarItems.forEachIndexed { idx, (id, label) ->
-            val rect = RectF(idx * tbW, 0f, (idx + 1) * tbW, toolbarH)
+            val rect = RectF(frameLeft + idx * tbW, frameTop, frameLeft + (idx + 1) * tbW, frameTop + toolbarH)
             toolbarHits.add(ToolbarHit(rect, id, label))
             val isHighlighted = (id == "clip" && drawerMode == DrawerMode.CLIPBOARD) ||
                 (id == "emoji" && drawerMode == DrawerMode.EMOJI) ||
                 (id == "num" && showNumberRow) ||
-                (id == "inc" && incognito)
+                (id == "inc" && incognito) ||
+                (id == "mode" && mode != KeyboardMode.STANDARD && mode != KeyboardMode.NUMPAD)
             if (isHighlighted) {
                 drawerCardPaint.color = withAlpha(theme.accentBg, 0.9f)
-                tempRect.set(rect.left + 6f * density, 5f * density, rect.right - 6f * density, toolbarH - 5f * density)
+                tempRect.set(rect.left + 6f * density, rect.top + 5f * density, rect.right - 6f * density, rect.bottom - 5f * density)
                 canvas.drawRoundRect(tempRect, 6f * density, 6f * density, drawerCardPaint)
                 barTextPaint.color = theme.accentText
             } else {
@@ -284,26 +367,40 @@ class KeyboardCanvasView(
             canvas.drawText(label, rect.centerX(), baseline, barTextPaint)
         }
 
-        // 3. Suggestion / Privacy Status Strip
-        val sugTop = toolbarH
+        // 3. Suggestion / Undo / Add-Word / Privacy Strip
+        val sugTop = frameTop + toolbarH
         val sugBottom = sugTop + suggestH
         barPaint.color = if (photoCfg != null) withAlpha(theme.suggestionBg, 0.74f) else theme.suggestionBg
-        canvas.drawRect(0f, sugTop, w, sugBottom, barPaint)
-        canvas.drawLine(0f, sugBottom, w, sugBottom, dividerPaint)
+        canvas.drawRect(frameLeft, sugTop, frameRight, sugBottom, barPaint)
+        canvas.drawLine(frameLeft, sugBottom, frameRight, sugBottom, dividerPaint)
 
         suggestionHits.clear()
+        undoChipRect = null
+        addWordChipRect = null
         val currentPolicy = policy
         val barBaseline = (sugTop + sugBottom) / 2f - (barTextPaint.descent() + barTextPaint.ascent()) / 2f
         if (currentPolicy?.isPasswordOrSensitive == true) {
             barTextPaint.color = withAlpha(theme.keyText, 0.75f)
-            canvas.drawText("Password field · Learning and clipboard off", w / 2f, barBaseline, barTextPaint)
+            canvas.drawText("Password field · Learning and clipboard off", frameLeft + frameW / 2f, barBaseline, barTextPaint)
         } else if (incognito) {
             barTextPaint.color = withAlpha(theme.keyText, 0.8f)
-            canvas.drawText("Incognito · History and learning paused", w / 2f, barBaseline, barTextPaint)
+            canvas.drawText("Incognito · History and learning paused", frameLeft + frameW / 2f, barBaseline, barTextPaint)
+        } else if (lastAutocorrectOriginal != null) {
+            val undoRect = RectF(frameLeft + 8f * density, sugTop + 4f * density, frameRight - 8f * density, sugBottom - 4f * density)
+            undoChipRect = undoRect
+            drawerCardPaint.color = withAlpha(theme.keyBg, 0.85f)
+            canvas.drawRoundRect(undoRect, 6f * density, 6f * density, drawerCardPaint)
+            barTextPaint.color = theme.keyText
+            canvas.drawText("↺ Undo autocorrect · Restore \"${lastAutocorrectOriginal}\"", undoRect.centerX(), barBaseline, barTextPaint)
+        } else if (addableWord != null && suggestions.size == 1 && suggestions.first() == addableWord) {
+            val addRect = RectF(frameLeft + 8f * density, sugTop + 4f * density, frameRight - 8f * density, sugBottom - 4f * density)
+            addWordChipRect = addRect
+            barTextPaint.color = theme.keyText
+            canvas.drawText("+ Add \"$addableWord\" to local dictionary", addRect.centerX(), barBaseline, barTextPaint)
         } else if (suggestions.isNotEmpty()) {
-            val sW = w / suggestions.size
+            val sW = frameW / suggestions.size
             suggestions.forEachIndexed { idx, word ->
-                val rect = RectF(idx * sW, sugTop, (idx + 1) * sW, sugBottom)
+                val rect = RectF(frameLeft + idx * sW, sugTop, frameLeft + (idx + 1) * sW, sugBottom)
                 suggestionHits.add(SimpleHit(rect, idx))
                 barTextPaint.color = theme.keyText
                 canvas.drawText(word, rect.centerX(), barBaseline, barTextPaint)
@@ -319,27 +416,32 @@ class KeyboardCanvasView(
         drawerHits.clear()
         altPopupHits.clear()
 
-        if (drawerMode == DrawerMode.CLIPBOARD) {
-            drawClipboardDrawer(canvas, w, bodyTop, h)
-            return
-        }
-        if (drawerMode == DrawerMode.EMOJI) {
-            drawEmojiDrawer(canvas, w, bodyTop, h)
-            return
+        when (drawerMode) {
+            DrawerMode.CLIPBOARD -> drawClipboardDrawer(canvas, frameLeft, frameRight, bodyTop, frameBottom)
+            DrawerMode.EMOJI -> drawEmojiDrawer(canvas, frameLeft, frameRight, bodyTop, frameBottom)
+            DrawerMode.NONE -> {
+                drawKeys(canvas, frameLeft, frameRight, bodyTop, frameBottom, currentPolicy)
+                drawAltPopup(canvas)
+            }
         }
 
-        drawKeys(canvas, w, bodyTop, h, currentPolicy)
-        drawAltPopup(canvas)
+        if (mode == KeyboardMode.FLOATING) {
+            canvas.restore()
+            borderPaint.color = theme.keyBorderColor
+            borderPaint.strokeWidth = 1.25f * density
+            canvas.drawRoundRect(boardFrameRect, 14f * density, 14f * density, borderPaint)
+        }
     }
 
-    private fun drawClipboardDrawer(canvas: Canvas, w: Float, top: Float, bottom: Float) {
+    private fun drawClipboardDrawer(canvas: Canvas, frameLeft: Float, frameRight: Float, top: Float, bottom: Float) {
         barPaint.color = theme.boardBg
-        canvas.drawRect(0f, top, w, bottom, barPaint)
+        canvas.drawRect(frameLeft, top, frameRight, bottom, barPaint)
+        val w = frameRight - frameLeft
         val pad = 10f * density
         if (clipboardItems.isEmpty()) {
             barTextPaint.color = withAlpha(theme.keyText, 0.65f)
             barTextPaint.textSize = 13f * spScale
-            canvas.drawText("Clipboard is empty. Copy text or share a screenshot.", w / 2f, (top + bottom) / 2f, barTextPaint)
+            canvas.drawText("Clipboard is empty. Copy text or share a screenshot.", frameLeft + w / 2f, (top + bottom) / 2f, barTextPaint)
             return
         }
         val cols = 2
@@ -350,7 +452,7 @@ class KeyboardCanvasView(
         clipboardItems.take(maxItems).forEachIndexed { idx, entry ->
             val col = idx % cols
             val row = idx / cols
-            val left = pad + col * (cardW + gap)
+            val left = frameLeft + pad + col * (cardW + gap)
             val cardTop = top + pad + row * (cardH + gap)
             if (cardTop + cardH > bottom) return@forEachIndexed
             val rect = RectF(left, cardTop, left + cardW, cardTop + cardH)
@@ -379,17 +481,22 @@ class KeyboardCanvasView(
         }
     }
 
-    private fun drawEmojiDrawer(canvas: Canvas, w: Float, top: Float, bottom: Float) {
+    private fun drawEmojiDrawer(canvas: Canvas, frameLeft: Float, frameRight: Float, top: Float, bottom: Float) {
         barPaint.color = theme.boardBg
-        canvas.drawRect(0f, top, w, bottom, barPaint)
+        canvas.drawRect(frameLeft, top, frameRight, bottom, barPaint)
         val cols = 8
-        val cellW = w / cols
-        val cellH = ((bottom - top - 8f * density) / 4f).coerceAtLeast(38f * density)
+        val cellW = (frameRight - frameLeft) / cols
+        val cellH = ((bottom - top - 8f * density) / 4f).coerceAtLeast(34f * density)
         textPaint.textSize = 22f * spScale
         quickEmojis.forEachIndexed { idx, emoji ->
             val col = idx % cols
             val row = idx / cols
-            val rect = RectF(col * cellW, top + 4f * density + row * cellH, (col + 1) * cellW, top + 4f * density + (row + 1) * cellH)
+            val rect = RectF(
+                frameLeft + col * cellW,
+                top + 4f * density + row * cellH,
+                frameLeft + (col + 1) * cellW,
+                top + 4f * density + (row + 1) * cellH,
+            )
             if (rect.bottom > bottom + 4f * density) return@forEachIndexed
             drawerHits.add(SimpleHit(rect, idx))
             val baseline = rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f
@@ -397,7 +504,14 @@ class KeyboardCanvasView(
         }
     }
 
-    private fun drawKeys(canvas: Canvas, w: Float, top: Float, bottom: Float, currentPolicy: FieldPolicy?) {
+    private fun drawKeys(
+        canvas: Canvas,
+        frameLeft: Float,
+        frameRight: Float,
+        top: Float,
+        bottom: Float,
+        currentPolicy: FieldPolicy?,
+    ) {
         val rows = KeyboardLayouts.buildRows(
             language = language,
             layer = layer,
@@ -408,16 +522,31 @@ class KeyboardCanvasView(
             enterLabel = currentPolicy?.enterLabel ?: "↵",
         )
 
+        val frameW = frameRight - frameLeft
         val gapX = theme.keyGapXDp * density
         val gapY = theme.keyGapYDp * density
         val boardLeft = when (mode) {
-            KeyboardMode.ONE_HAND_RIGHT -> w * 0.16f
-            else -> 0f
+            KeyboardMode.ONE_HAND_RIGHT -> frameLeft + frameW * 0.16f
+            else -> frameLeft
         }
         val boardRight = when (mode) {
-            KeyboardMode.ONE_HAND_LEFT -> w * 0.84f
-            else -> w
+            KeyboardMode.ONE_HAND_LEFT -> frameRight - frameW * 0.16f
+            else -> frameRight
         }
+
+        // Subtle side gutter indicator for returning to full-width mode
+        if (mode == KeyboardMode.ONE_HAND_LEFT || mode == KeyboardMode.ONE_HAND_RIGHT) {
+            val gutterCenter = if (mode == KeyboardMode.ONE_HAND_LEFT) {
+                (boardRight + frameRight) / 2f
+            } else {
+                (frameLeft + boardLeft) / 2f
+            }
+            barTextPaint.color = withAlpha(theme.specialKeyText, 0.7f)
+            barTextPaint.textSize = 11f * spScale
+            val label = if (mode == KeyboardMode.ONE_HAND_LEFT) "⟩ Full" else "Full ⟨"
+            canvas.drawText(label, gutterCenter, (top + bottom) / 2f, barTextPaint)
+        }
+
         val availW = boardRight - boardLeft - gapX * 2f
         val availH = bottom - top - gapY * (rows.size + 1)
         val rowH = availH / rows.size
@@ -525,76 +654,135 @@ class KeyboardCanvasView(
         }
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        val x = event.x
-        val y = event.y
+    private fun dispatchKeyCommit(hit: HitBox) {
+        when (hit.key.kind) {
+            KeyKind.BACKSPACE -> Unit // Fired on press down
+            KeyKind.SPACE -> if (!spaceScrubbed) listener.onKeyPress(hit.key)
+            KeyKind.SHIFT -> {
+                val now = System.currentTimeMillis()
+                shiftState = if (now - lastShiftTapMs < 320L) {
+                    if (shiftState == ShiftState.CAPS) ShiftState.OFF else ShiftState.CAPS
+                } else {
+                    if (shiftState == ShiftState.OFF) ShiftState.ONCE else ShiftState.OFF
+                }
+                lastShiftTapMs = now
+                listener.onKeyPress(hit.key)
+            }
+            KeyKind.GLOBE -> listener.onLanguageSwitch()
+            KeyKind.LAYER_NUM -> setLayer(KeyboardLayer.NUMBERS)
+            KeyKind.LAYER_SYM -> setLayer(KeyboardLayer.SYMBOLS)
+            KeyKind.LAYER_ALPHA -> setLayer(KeyboardLayer.ALPHA)
+            else -> listener.onKeyPress(hit.key)
+        }
+    }
 
+    private fun handlePointerDown(x: Float, y: Float, pointerId: Int): Boolean {
+        if (altPopupKey != null) {
+            val chosen = altPopupHits.firstOrNull { it.first.contains(x, y) }?.second
+            if (chosen != null) {
+                listener.onCommitText(chosen)
+            }
+            altPopupKey = null
+            invalidate()
+            return true
+        }
+
+        // Tapping outside the floating frame or inside the one-hand gutter returns to Standard mode
+        if (mode == KeyboardMode.FLOATING && !boardFrameRect.contains(x, y)) {
+            listener.onResetModeStandard()
+            return true
+        }
+
+        toolbarHits.firstOrNull { it.rect.contains(x, y) }?.let { hit ->
+            when (hit.id) {
+                "clip" -> listener.onToolbarClipboard()
+                "emoji" -> listener.onToolbarEmoji()
+                "num" -> listener.onToolbarNumberRow()
+                "mode" -> listener.onToolbarModeCycle()
+                "inc" -> listener.onToolbarIncognito()
+                "set" -> listener.onToolbarOpenSettings()
+            }
+            return true
+        }
+
+        undoChipRect?.takeIf { it.contains(x, y) }?.let {
+            listener.onUndoAutocorrect()
+            return true
+        }
+        addWordChipRect?.takeIf { it.contains(x, y) }?.let {
+            addableWord?.let { word -> listener.onAddPersonalWord(word) }
+            return true
+        }
+
+        suggestionHits.firstOrNull { it.rect.contains(x, y) }?.let { hit ->
+            suggestions.getOrNull(hit.index)?.let { listener.onSuggestionClick(it) }
+            return true
+        }
+
+        if (drawerMode != DrawerMode.NONE) {
+            drawerHits.firstOrNull { it.rect.contains(x, y) }?.let { hit ->
+                if (drawerMode == DrawerMode.CLIPBOARD) {
+                    clipboardItems.getOrNull(hit.index)?.let { listener.onClipboardItemClick(it) }
+                } else if (drawerMode == DrawerMode.EMOJI) {
+                    quickEmojis.getOrNull(hit.index)?.let { listener.onCommitText(it) }
+                }
+            }
+            return true
+        }
+
+        val hit = keyHits.firstOrNull { it.rect.contains(x, y) }
+        if (hit == null) {
+            if (mode == KeyboardMode.ONE_HAND_LEFT || mode == KeyboardMode.ONE_HAND_RIGHT) {
+                listener.onResetModeStandard()
+            }
+            return true
+        }
+
+        activeKey = hit
+        activePointerId = pointerId
+        spaceDownX = x
+        spaceLastStep = 0
+        spaceScrubbed = false
+
+        when (hit.key.kind) {
+            KeyKind.BACKSPACE -> {
+                listener.onKeyPress(hit.key)
+                scheduleBackspaceRepeat(hit.key)
+            }
+            KeyKind.CHAR -> {
+                if (hit.key.alternates.isNotEmpty()) {
+                    scheduleLongPressAlternates(hit.key)
+                }
+            }
+            else -> Unit
+        }
+        invalidate()
+        return true
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (altPopupKey != null) {
-                    val chosen = altPopupHits.firstOrNull { it.first.contains(x, y) }?.second
-                    if (chosen != null) {
-                        listener.onCommitText(chosen)
-                    }
-                    altPopupKey = null
-                    invalidate()
-                    return true
-                }
+                return handlePointerDown(event.x, event.y, event.getPointerId(0))
+            }
 
-                toolbarHits.firstOrNull { it.rect.contains(x, y) }?.let { hit ->
-                    when (hit.id) {
-                        "clip" -> listener.onToolbarClipboard()
-                        "emoji" -> listener.onToolbarEmoji()
-                        "num" -> listener.onToolbarNumberRow()
-                        "mode" -> listener.onToolbarModeCycle()
-                        "inc" -> listener.onToolbarIncognito()
-                        "set" -> listener.onToolbarOpenSettings()
-                    }
-                    return true
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Fast two-thumb rollover typing: flush previous pending key before activating next key
+                val prev = activeKey
+                if (prev != null && altPopupKey == null && prev.key.kind != KeyKind.BACKSPACE) {
+                    cancelTimers()
+                    dispatchKeyCommit(prev)
+                    activeKey = null
                 }
-
-                suggestionHits.firstOrNull { it.rect.contains(x, y) }?.let { hit ->
-                    suggestions.getOrNull(hit.index)?.let { listener.onSuggestionClick(it) }
-                    return true
-                }
-
-                if (drawerMode != DrawerMode.NONE) {
-                    drawerHits.firstOrNull { it.rect.contains(x, y) }?.let { hit ->
-                        if (drawerMode == DrawerMode.CLIPBOARD) {
-                            clipboardItems.getOrNull(hit.index)?.let { listener.onClipboardItemClick(it) }
-                        } else if (drawerMode == DrawerMode.EMOJI) {
-                            quickEmojis.getOrNull(hit.index)?.let { listener.onCommitText(it) }
-                        }
-                    }
-                    return true
-                }
-
-                val hit = keyHits.firstOrNull { it.rect.contains(x, y) } ?: return true
-                activeKey = hit
-                spaceDownX = x
-                spaceLastStep = 0
-                spaceScrubbed = false
-
-                when (hit.key.kind) {
-                    KeyKind.BACKSPACE -> {
-                        listener.onKeyPress(hit.key)
-                        scheduleBackspaceRepeat(hit.key)
-                    }
-                    KeyKind.CHAR -> {
-                        if (hit.key.alternates.isNotEmpty()) {
-                            scheduleLongPressAlternates(hit.key)
-                        }
-                    }
-                    else -> Unit
-                }
-                invalidate()
-                return true
+                val idx = event.actionIndex
+                return handlePointerDown(event.getX(idx), event.getY(idx), event.getPointerId(idx))
             }
 
             MotionEvent.ACTION_MOVE -> {
                 val cur = activeKey ?: return true
                 if (cur.key.kind == KeyKind.SPACE) {
-                    val dx = x - spaceDownX
+                    val pIdx = event.findPointerIndex(activePointerId).takeIf { it >= 0 } ?: 0
+                    val dx = event.getX(pIdx) - spaceDownX
                     val step = (dx / (14f * density)).toInt()
                     if (step != spaceLastStep) {
                         val delta = step - spaceLastStep
@@ -608,30 +796,28 @@ class KeyboardCanvasView(
                 return true
             }
 
+            MotionEvent.ACTION_POINTER_UP -> {
+                val upId = event.getPointerId(event.actionIndex)
+                if (upId == activePointerId) {
+                    cancelTimers()
+                    val cur = activeKey
+                    activeKey = null
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                    if (cur != null && altPopupKey == null) {
+                        dispatchKeyCommit(cur)
+                    }
+                    invalidate()
+                }
+                return true
+            }
+
             MotionEvent.ACTION_UP -> {
                 cancelTimers()
                 val cur = activeKey
                 activeKey = null
+                activePointerId = MotionEvent.INVALID_POINTER_ID
                 if (cur != null && altPopupKey == null) {
-                    when (cur.key.kind) {
-                        KeyKind.BACKSPACE -> Unit // Already fired on ACTION_DOWN
-                        KeyKind.SPACE -> if (!spaceScrubbed) listener.onKeyPress(cur.key)
-                        KeyKind.SHIFT -> {
-                            val now = System.currentTimeMillis()
-                            shiftState = if (now - lastShiftTapMs < 320L) {
-                                if (shiftState == ShiftState.CAPS) ShiftState.OFF else ShiftState.CAPS
-                            } else {
-                                if (shiftState == ShiftState.OFF) ShiftState.ONCE else ShiftState.OFF
-                            }
-                            lastShiftTapMs = now
-                            listener.onKeyPress(cur.key)
-                        }
-                        KeyKind.GLOBE -> listener.onLanguageSwitch()
-                        KeyKind.LAYER_NUM -> setLayer(KeyboardLayer.NUMBERS)
-                        KeyKind.LAYER_SYM -> setLayer(KeyboardLayer.SYMBOLS)
-                        KeyKind.LAYER_ALPHA -> setLayer(KeyboardLayer.ALPHA)
-                        else -> listener.onKeyPress(cur.key)
-                    }
+                    dispatchKeyCommit(cur)
                 }
                 performClick()
                 invalidate()
@@ -641,6 +827,7 @@ class KeyboardCanvasView(
             MotionEvent.ACTION_CANCEL -> {
                 cancelTimers()
                 activeKey = null
+                activePointerId = MotionEvent.INVALID_POINTER_ID
                 invalidate()
                 return true
             }

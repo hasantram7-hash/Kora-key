@@ -26,6 +26,7 @@ data class KoraSettings(
     val mode: KeyboardMode = KeyboardMode.STANDARD,
     val showNumberRow: Boolean = false,
     val autoCapitalize: Boolean = true,
+    val autocorrectEnabled: Boolean = true,
     val showSuggestions: Boolean = true,
     val incognitoMode: Boolean = false,
     val soundEnabled: Boolean = true,
@@ -34,9 +35,14 @@ data class KoraSettings(
     val hapticEnabled: Boolean = true,
     val hapticIntensity: Float = 0.55f,
     val keyRadiusDp: Float = 7f,
+    val keyGapXDp: Float = 5f,
+    val keyGapYDp: Float = 7f,
     val boardHeightDp: Float = 268f,
     val fontSizeSp: Float = 17f,
     val keyOpacity: Float = 1f,
+    val customBoardBg: Int? = null,
+    val customKeyBg: Int? = null,
+    val customAccentBg: Int? = null,
     val photoPath: String? = null,
     val photoZoom: Float = 1.05f,
     val photoBrightness: Float = 0.78f,
@@ -58,7 +64,12 @@ data class KoraSettings(
             )
         }
         return base.copy(
+            boardBg = customBoardBg ?: base.boardBg,
+            keyBg = customKeyBg ?: base.keyBg,
+            accentBg = customAccentBg ?: base.accentBg,
             keyRadiusDp = keyRadiusDp,
+            keyGapXDp = keyGapXDp,
+            keyGapYDp = keyGapYDp,
             boardHeightDp = boardHeightDp,
             fontSizeSp = fontSizeSp,
             keyOpacity = if (photoCfg != null) keyOpacity.coerceAtMost(0.85f) else keyOpacity,
@@ -75,6 +86,7 @@ class KoraSettingsStore(private val context: Context) {
         val MODE = stringPreferencesKey("mode")
         val NUMBER_ROW = booleanPreferencesKey("number_row")
         val AUTO_CAP = booleanPreferencesKey("auto_cap")
+        val AUTOCORRECT = booleanPreferencesKey("autocorrect")
         val SUGGESTIONS = booleanPreferencesKey("suggestions")
         val INCOGNITO = booleanPreferencesKey("incognito")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
@@ -83,9 +95,14 @@ class KoraSettingsStore(private val context: Context) {
         val HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
         val HAPTIC_INTENSITY = floatPreferencesKey("haptic_intensity")
         val KEY_RADIUS = floatPreferencesKey("key_radius_dp")
+        val KEY_GAP_X = floatPreferencesKey("key_gap_x_dp")
+        val KEY_GAP_Y = floatPreferencesKey("key_gap_y_dp")
         val BOARD_HEIGHT = floatPreferencesKey("board_height_dp")
         val FONT_SIZE = floatPreferencesKey("font_size_sp")
         val KEY_OPACITY = floatPreferencesKey("key_opacity")
+        val CUSTOM_BOARD_BG = intPreferencesKey("custom_board_bg")
+        val CUSTOM_KEY_BG = intPreferencesKey("custom_key_bg")
+        val CUSTOM_ACCENT_BG = intPreferencesKey("custom_accent_bg")
         val PHOTO_PATH = stringPreferencesKey("photo_path")
         val PHOTO_ZOOM = floatPreferencesKey("photo_zoom")
         val PHOTO_BRIGHTNESS = floatPreferencesKey("photo_brightness")
@@ -107,6 +124,7 @@ class KoraSettingsStore(private val context: Context) {
             } ?: KeyboardMode.STANDARD,
             showNumberRow = prefs[Keys.NUMBER_ROW] ?: false,
             autoCapitalize = prefs[Keys.AUTO_CAP] ?: true,
+            autocorrectEnabled = prefs[Keys.AUTOCORRECT] ?: true,
             showSuggestions = prefs[Keys.SUGGESTIONS] ?: true,
             incognitoMode = prefs[Keys.INCOGNITO] ?: false,
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
@@ -117,9 +135,14 @@ class KoraSettingsStore(private val context: Context) {
             hapticEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
             hapticIntensity = prefs[Keys.HAPTIC_INTENSITY] ?: 0.55f,
             keyRadiusDp = prefs[Keys.KEY_RADIUS] ?: 7f,
+            keyGapXDp = prefs[Keys.KEY_GAP_X] ?: 5f,
+            keyGapYDp = prefs[Keys.KEY_GAP_Y] ?: 7f,
             boardHeightDp = prefs[Keys.BOARD_HEIGHT] ?: 268f,
             fontSizeSp = prefs[Keys.FONT_SIZE] ?: 17f,
             keyOpacity = prefs[Keys.KEY_OPACITY] ?: 1f,
+            customBoardBg = prefs[Keys.CUSTOM_BOARD_BG],
+            customKeyBg = prefs[Keys.CUSTOM_KEY_BG],
+            customAccentBg = prefs[Keys.CUSTOM_ACCENT_BG],
             photoPath = prefs[Keys.PHOTO_PATH],
             photoZoom = prefs[Keys.PHOTO_ZOOM] ?: 1.05f,
             photoBrightness = prefs[Keys.PHOTO_BRIGHTNESS] ?: 0.78f,
@@ -132,7 +155,20 @@ class KoraSettingsStore(private val context: Context) {
     }
 
     suspend fun setTheme(themeId: String) {
-        context.koraDataStore.edit { it[Keys.THEME_ID] = themeId }
+        context.koraDataStore.edit {
+            it[Keys.THEME_ID] = themeId
+            it.remove(Keys.CUSTOM_BOARD_BG)
+            it.remove(Keys.CUSTOM_KEY_BG)
+            it.remove(Keys.CUSTOM_ACCENT_BG)
+        }
+    }
+
+    suspend fun setCustomColors(boardBg: Int?, keyBg: Int?, accentBg: Int?) {
+        context.koraDataStore.edit {
+            if (boardBg == null) it.remove(Keys.CUSTOM_BOARD_BG) else it[Keys.CUSTOM_BOARD_BG] = boardBg
+            if (keyBg == null) it.remove(Keys.CUSTOM_KEY_BG) else it[Keys.CUSTOM_KEY_BG] = keyBg
+            if (accentBg == null) it.remove(Keys.CUSTOM_ACCENT_BG) else it[Keys.CUSTOM_ACCENT_BG] = accentBg
+        }
     }
 
     suspend fun setLanguage(language: LanguageId) {
@@ -149,6 +185,10 @@ class KoraSettingsStore(private val context: Context) {
 
     suspend fun setAutoCapitalize(enabled: Boolean) {
         context.koraDataStore.edit { it[Keys.AUTO_CAP] = enabled }
+    }
+
+    suspend fun setAutocorrect(enabled: Boolean) {
+        context.koraDataStore.edit { it[Keys.AUTOCORRECT] = enabled }
     }
 
     suspend fun setSuggestions(enabled: Boolean) {
@@ -174,12 +214,21 @@ class KoraSettingsStore(private val context: Context) {
         }
     }
 
-    suspend fun setGeometry(radiusDp: Float, heightDp: Float, fontSp: Float, opacity: Float) {
+    suspend fun setGeometry(
+        radiusDp: Float,
+        heightDp: Float,
+        fontSp: Float,
+        opacity: Float,
+        gapXDp: Float = 5f,
+        gapYDp: Float = 7f,
+    ) {
         context.koraDataStore.edit {
             it[Keys.KEY_RADIUS] = radiusDp
             it[Keys.BOARD_HEIGHT] = heightDp
             it[Keys.FONT_SIZE] = fontSp
             it[Keys.KEY_OPACITY] = opacity.coerceIn(0.35f, 1f)
+            it[Keys.KEY_GAP_X] = gapXDp.coerceIn(2f, 10f)
+            it[Keys.KEY_GAP_Y] = gapYDp.coerceIn(3f, 12f)
         }
     }
 

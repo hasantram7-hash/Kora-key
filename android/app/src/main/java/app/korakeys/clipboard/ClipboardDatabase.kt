@@ -69,11 +69,20 @@ interface ClipboardDao {
     @Query("UPDATE clipboard_entries SET title = :title WHERE id = :id")
     suspend fun rename(id: String, title: String)
 
+    @Query("UPDATE clipboard_entries SET folderId = :folderId WHERE id = :id")
+    suspend fun updateFolder(id: String, folderId: String?)
+
+    @Query("UPDATE clipboard_entries SET folderId = NULL WHERE folderId = :folderId")
+    suspend fun clearFolder(folderId: String)
+
     @Query("UPDATE clipboard_entries SET favorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: String, favorite: Boolean)
 
     @Query("DELETE FROM clipboard_entries WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM clipboard_entries WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
 
     @Query("DELETE FROM clipboard_entries WHERE pinned = 0 AND expiresAt IS NOT NULL AND expiresAt < :now")
     suspend fun deleteExpired(now: Long)

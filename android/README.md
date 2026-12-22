@@ -54,5 +54,12 @@ Never commit `.jks` or `.keystore` files. To produce a signed release APK in CI,
 - `android:allowBackup="false"` + `res/xml/data_extraction_rules.xml`.
 - Password fields and Incognito mode disable learning, suggestions, and clipboard capture.
 
+## Documentation
+- [BUILD_INSTRUCTIONS.md](./BUILD_INSTRUCTIONS.md) — Android Studio setup, generating `gradlew`, debug APK, and release signing with `keytool` / GitHub Secrets.
+- [TESTING.md](./TESTING.md) — Real-app QA checklist (WhatsApp, Chrome, password fields, rotation, API 26–35).
+- [FEATURE_STATUS.md](./FEATURE_STATUS.md) — Honest status of completed, optional, and unexecuted features.
+- [PRIVACY_AND_SECURITY.md](./PRIVACY_AND_SECURITY.md) — Security invariants and Keystore details.
+- [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) — Permissive dependency licenses.
+
 ## Verification Status
 This source project was prepared in a Linux web container without a JDK, Gradle, or Android SDK installed. Unit tests and APK compilation are configured to execute automatically in GitHub Actions or locally in Android Studio.
