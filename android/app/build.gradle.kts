@@ -5,16 +5,20 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val envVersionCode = System.getenv("VERSION_CODE")?.toIntOrNull()
+val envVersionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "app.korakeys"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.korakeys"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // Android 16 (API 36) is required for new Google Play submissions since August 31, 2026.
+        targetSdk = 36
+        versionCode = envVersionCode ?: 1
+        versionName = envVersionName ?: "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -31,10 +35,13 @@ android {
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(releaseStorePath!!)
+                storeFile = file(requireNotNull(releaseStorePath))
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -43,6 +50,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            isDebuggable = false
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -50,11 +58,39 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
         }
         debug {
             applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
             isDebuggable = true
+            isMinifyEnabled = false
         }
+    }
+
+    bundle {
+        language {
+            enableSplit = true
+        }
+        density {
+            enableSplit = true
+        }
+        abi {
+            enableSplit = true
+        }
+    }
+
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = true
+        checkDependencies = false
+        warningsAsErrors = false
+        htmlReport = true
+        xmlReport = true
+        textReport = true
+        disable += setOf("GradleDependency")
     }
 
     compileOptions {
@@ -73,7 +109,12 @@ android {
 
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/*.kotlin_module",
+                "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*",
+            )
         }
     }
 }

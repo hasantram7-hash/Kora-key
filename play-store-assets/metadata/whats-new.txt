@@ -1,0 +1,7 @@
+Kora Keys v1.0.0 — initial Play Store release build:
+• Offline English, Hindi, and Nepali layouts with spacebar cursor control
+• Multi-touch rollover typing and landscape height adaptation
+• Offline suggestions, autocorrect with Undo, and local dictionary
+• Encrypted clipboard vault with pins, folders, search, edit, and image import
+• 7 monochrome themes, custom colors, Photo Picker backgrounds, floating/split modes
+• Zero INTERNET permission, zero Firebase, zero ads or analytics

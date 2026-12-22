@@ -1,4 +1,4 @@
-name: Build Kora Keys Android APK
+name: Build & Release Kora Keys (APK + AAB)
 
 on:
   push:
@@ -14,13 +14,22 @@ on:
       - 'android/**'
       - '.github/workflows/build-android-apk.yml'
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Optional versionName override (e.g. 1.0.1)'
+        required: false
+        type: string
+      version_code:
+        description: 'Optional versionCode override (positive integer)'
+        required: false
+        type: string
 
 permissions:
   contents: write
 
 jobs:
-  build-apk:
-    name: Test & Build Android APKs
+  build-and-release:
+    name: Test, Lint, Build APK & AAB
     runs-on: ubuntu-latest
 
     defaults:
@@ -37,44 +46,67 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK (API 35)
+      - name: Set up Android SDK (API 36)
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-35 build-tools;35.0.0'
+          packages: 'platforms;android-36 build-tools;36.0.0'
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11.1'
 
-      - name: Verify zero INTERNET / READ_MEDIA_IMAGES & no Firebase
+      - name: Privacy & Manifest Audit
         run: |
-          if grep -E '<uses-permission[^>]*android\.permission\.(INTERNET|READ_MEDIA_IMAGES|READ_EXTERNAL_STORAGE)' app/src/main/AndroidManifest.xml; then
+          if grep -E '<uses-permission[^>]*android\.permission\.(INTERNET|READ_MEDIA_IMAGES|READ_EXTERNAL_STORAGE|RECORD_AUDIO|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|READ_CONTACTS)' app/src/main/AndroidManifest.xml; then
             echo "ERROR: Forbidden permission detected in AndroidManifest.xml"
             exit 1
           fi
-          if grep -rnE 'com\.google\.firebase|com\.google\.gms' .; then
-            echo "ERROR: Firebase plugin or dependency detected"
+          if grep -E 'BIND_ACCESSIBILITY_SERVICE' app/src/main/AndroidManifest.xml; then
+            echo "ERROR: Accessibility Service binding is forbidden in Kora Keys"
             exit 1
           fi
-          echo "Privacy manifest audit passed."
+          if grep -rnE --include='*.kt' --include='*.kts' --include='*.toml' --include='*.xml' --include='*.gradle' 'com\.google\.firebase|com\.google\.gms|play-services-ads|adjust\.sdk|appsflyer' .; then
+            echo "ERROR: Forbidden cloud, analytics, or advertising dependency detected"
+            exit 1
+          fi
+          echo "Privacy manifest & dependency audit passed."
 
-      - name: Decode optional release signing keystore
+      - name: Decode optional upload keystore from GitHub Secrets
         id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/release.jks"
-            echo "KEYSTORE_PATH=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/upload-keystore.jks"
+            echo "KEYSTORE_PATH=${{ runner.temp }}/upload-keystore.jks" >> "$GITHUB_ENV"
             echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Signing credentials detected — release APK and AAB will be signed."
           else
-            echo "No KEYSTORE_BASE64 secret configured; building unsigned release APK."
             echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets not configured — building unsigned release APK and AAB."
+          fi
+
+      - name: Configure optional version overrides
+        env:
+          IN_VERSION_NAME: ${{ inputs.version_name }}
+          IN_VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          if [ -n "$IN_VERSION_NAME" ]; then
+            echo "VERSION_NAME=$IN_VERSION_NAME" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$IN_VERSION_CODE" ]; then
+            echo "VERSION_CODE=$IN_VERSION_CODE" >> "$GITHUB_ENV"
           fi
 
       - name: Run unit tests
         run: gradle testDebugUnitTest --stacktrace
+
+      - name: Run Android Lint
+        run: gradle lintDebug --stacktrace
 
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
@@ -85,6 +117,45 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --stacktrace
+
+      - name: Build Release App Bundle (AAB)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle bundleRelease --stacktrace
+
+      - name: Verify signing & compute SHA-256 checksums
+        id: verify
+        run: |
+          mkdir -p build/release-summary
+          sha256sum app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab > build/release-summary/SHA256SUMS.txt
+          cat build/release-summary/SHA256SUMS.txt
+          echo "## Kora Keys Build Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Target SDK**: API 36 (Android 16) / Min SDK: API 26 (Android 8.0)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Signing configured**: \`${{ steps.signing.outputs.signed }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Artifacts generated**:" >> "$GITHUB_STEP_SUMMARY"
+          echo "  - \`kora-keys-debug-apk\` (testing APK)" >> "$GITHUB_STEP_SUMMARY"
+          echo "  - \`kora-keys-release-apk\` (${{ steps.signing.outputs.signed == 'true' && 'signed release APK' || 'unsigned release APK' }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "  - \`kora-keys-release-aab\` (${{ steps.signing.outputs.signed == 'true' && 'signed Play Store AAB' || 'unsigned release AAB' }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "  - \`kora-keys-lint-report\` (Android Lint HTML/XML report)" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### SHA-256 Checksums" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat build/release-summary/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            jarsigner -verify -verbose -certs app/build/outputs/bundle/release/*.aab | head -n 20 >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+
+      - name: Upload Lint Report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kora-keys-lint-report
+          path: android/app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -100,11 +171,31 @@ jobs:
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
-      - name: Publish APKs to GitHub Release (on v* tag)
+      - name: Upload Release AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kora-keys-release-aab
+          path: android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+
+      - name: Upload SHA-256 Checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: kora-keys-checksums
+          path: android/build/release-summary/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Clean up temporary keystore file
+        if: always()
+        run: rm -f "${{ runner.temp }}/upload-keystore.jks"
+
+      - name: Publish APKs & AAB to GitHub Release (on v* tag)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
             android/app/build/outputs/apk/debug/*.apk
             android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+            android/build/release-summary/SHA256SUMS.txt
           generate_release_notes: true

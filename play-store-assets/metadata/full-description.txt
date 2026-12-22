@@ -1,0 +1,37 @@
+Kora Keys is a privacy-first, offline-only Android keyboard built with crisp monochrome design and zero cloud dependencies.
+
+TYPING BUILT FOR SPEED & PRECISION
+• Fast native Android InputMethodService keyboard surface with multi-touch rollover support for two-thumb typing
+• English (QWERTY), Hindi (Devanagari), and Nepali (Devanagari) layouts with danda (।) punctuation
+• Optional top number row toggle and long-press alternate characters
+• Spacebar cursor control — slide horizontally to position the cursor accurately
+• Smart editor-mode adaptation for password, email, URL, numeric/PIN, multiline, and Search/Send/Go/Next/Done action keys
+• Offline word suggestions, next-word bigrams, optional autocorrect on Space with one-tap Undo, and personal local dictionary
+• Local text shortcuts that expand on Space or punctuation (disabled in password fields)
+• Quick 32-emoji drawer
+
+ENCRYPTED LOCAL CLIPBOARD VAULT
+• Text history with pin/unpin, custom folders, search, edit/rename, and delete
+• Sensitive entries encrypted at rest with Android Keystore AES-256-GCM
+• Respects password fields, incognito mode, and Android 13+ sensitive clipboard flags (EXTRA_IS_SENSITIVE)
+• Import screenshots using Android Photo Picker or the system Share menu — no full gallery permission required
+• Image thumbnail preview and insertion via Android commitContent() in compatible apps, with Share fallback
+• Automatic expiry rules (1 hour, 24 hours, 7 days, or manual) and configurable unpinned history limits
+
+PERSONALIZATION & ERGONOMICS
+• 7 monochrome and minimal presets: Dark Charcoal, Pure Black, Crisp White, Warm White, Silver Mono, High Contrast, and Graphite Cobalt
+• Custom board, key, and accent color swatches with one-tap reset
+• Personal photo backgrounds via Android Photo Picker with zoom, brightness, blur, and dim controls
+• Adjustable keyboard height, key label size, corner radius, horizontal/vertical gaps, and key opacity
+• Portrait and landscape height adaptation
+• Modes: Standard, One-hand Left, One-hand Right, Floating, Split, and Compact
+• Sound profiles (Soft click, Mechanical, Gentle bubble, System tick, Silent), volume slider, and haptic intensity control
+
+PRIVACY BY ARCHITECTURE
+• No INTERNET permission in the app manifest — typed text cannot leave your device
+• No Firebase, no analytics, no advertising SDKs, no account login, and no cloud backup (allowBackup="false")
+• No Accessibility Service and no broad storage/media permissions
+• Password fields and Incognito mode immediately disable learning, suggestions, autocorrect, and clipboard capture
+• One-tap "Delete all local data" removes database records, stored images, backgrounds, encryption keys, and preferences
+
+Note: Voice typing and swipe/gesture decoding are not included in v1.0.0. All bundled wordlists are compact starter lists stored strictly on-device.
