@@ -70,7 +70,7 @@ object EditorInfoPolicy {
             inputClass == InputType.TYPE_CLASS_PHONE ||
             inputClass == InputType.TYPE_CLASS_DATETIME
 
-        val mimes = EditorInfoCompat.getContentMimeTypes(info).toList()
+        val mimes = runCatching { EditorInfoCompat.getContentMimeTypes(info).toList() }.getOrDefault(emptyList())
         val supportsImages = mimes.any { mime ->
             mime == "image/*" ||
                 mime.equals("image/png", ignoreCase = true) ||
