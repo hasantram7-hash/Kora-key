@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kora Keys</string>
+    <string name="ime_name">Kora Keys</string>
+    <string name="subtype_en_us">English (US)</string>
+    <string name="subtype_hi_in">हिन्दी (Hindi)</string>
+    <string name="subtype_ne_np">नेपाली (Nepali)</string>
+    <string name="share_saved_toast">Saved to Kora Keys clipboard vault</string>
+    <string name="share_failed_toast">Could not import image</string>
+    <string name="image_unsupported_toast">This field does not support images. Opening share menu.</string>
+</resources>

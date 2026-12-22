@@ -1,0 +1,52 @@
+# Built application files
+*.apk
+*.aar
+*.ap_
+*.aab
+
+# Files for the ART/Dalvik VM
+*.dex
+
+# Java class files
+*.class
+
+# Generated files
+bin/
+gen/
+out/
+release/
+
+# Gradle files
+.gradle/
+build/
+**/build/
+
+# Local configuration file (SDK path, etc.)
+local.properties
+
+# Proguard / R8
+proguard/
+
+# Log Files
+*.log
+
+# Android Studio captures / IDE files
+captures/
+*.iml
+.idea/
+.navigation/
+.externalNativeBuild/
+.cxx/
+
+# Signing keys & secrets — NEVER commit these
+*.jks
+*.keystore
+*.p12
+*.pepk
+key.properties
+google-services.json
+
+# Memory dumps & OS junk
+*.hprof
+.DS_Store
+Thumbs.db

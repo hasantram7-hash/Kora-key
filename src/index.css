@@ -1,0 +1,99 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --canvas: #F5F5F4;
+  --surface: #FFFFFF;
+  --surface-subtle: #EBEBE9;
+  --hairline: #E2E2DE;
+  --ink: #111113;
+  --ink-muted: #5A5A60;
+  --action-bg: #111113;
+  --action-fg: #FFFFFF;
+}
+
+.dark {
+  --canvas: #0C0C0E;
+  --surface: #141416;
+  --surface-subtle: #1C1C20;
+  --hairline: #27272B;
+  --ink: #F4F4F5;
+  --ink-muted: #A1A1AA;
+  --action-bg: #F4F4F5;
+  --action-fg: #0C0C0E;
+}
+
+html, body {
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Key press micro-interaction (compositor only) */
+.kora-key {
+  transition: transform 90ms cubic-bezier(0.16, 1, 0.3, 1), opacity 90ms cubic-bezier(0.16, 1, 0.3, 1), background-color 110ms ease;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.kora-key:active {
+  transform: scale(0.95);
+}
+
+.kora-panel-enter {
+  animation: koraFadeSlide 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes koraFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kora-key,
+  .kora-key:active,
+  .kora-panel-enter {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+/* Clean custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 134, 0.3);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 134, 0.5);
+}

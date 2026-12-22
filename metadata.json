@@ -1,0 +1,6 @@
+{
+  "name": "Kora Keys",
+  "description": "Offline-first monochrome Android IME keyboard studio, theme editor, encrypted clipboard vault, and exportable Kotlin source bundle.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

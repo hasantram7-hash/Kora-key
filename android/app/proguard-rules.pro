@@ -1,0 +1,6 @@
+-keepattributes *Annotation*
+-keep class app.korakeys.clipboard.ClipboardEntity { *; }
+-keep class app.korakeys.clipboard.ShortcutEntity { *; }
+-keep class app.korakeys.clipboard.FolderEntity { *; }
+-keep class app.korakeys.clipboard.DictionaryWordEntity { *; }
+-keep class app.korakeys.themes.KeyboardTheme { *; }
