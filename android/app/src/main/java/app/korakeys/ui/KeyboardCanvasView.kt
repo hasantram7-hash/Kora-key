@@ -606,8 +606,9 @@ class KeyboardCanvasView(
             canvas.drawRoundRect(rect, 8f * density, 8f * density, borderPaint)
 
             var textLeft = rect.left + 9f * density
-            if (entry.kind == "image" && !entry.localImagePath.isNullOrBlank()) {
-                val thumb = loadThumbnail(entry.localImagePath)
+            val imagePath = entry.localImagePath
+            if (entry.kind == "image" && !imagePath.isNullOrBlank()) {
+                val thumb = loadThumbnail(imagePath)
                 if (thumb != null) {
                     val thumbSize = cardH - 12f * density
                     thumbDestRect.set(rect.left + 6f * density, rect.top + 6f * density, rect.left + 6f * density + thumbSize, rect.top + 6f * density + thumbSize)

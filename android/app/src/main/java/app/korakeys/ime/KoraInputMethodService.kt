@@ -319,7 +319,7 @@ class KoraInputMethodService : InputMethodService(), KeyboardCanvasView.Listener
     override fun onCursorMove(delta: Int) {
         val ic = currentInputConnection ?: return
         val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return
-        val target = (extracted.selectionStart + delta).coerceIn(0, extracted.text.length)
+        val target = (extracted.selectionStart + delta).coerceIn(0, extracted.text?.length ?: 0)
         ic.setSelection(target, target)
     }
 

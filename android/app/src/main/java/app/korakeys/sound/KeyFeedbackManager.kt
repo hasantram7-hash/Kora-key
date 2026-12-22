@@ -46,15 +46,19 @@ class KeyFeedbackManager(context: Context) {
             }
         }
 
-        if (hapticEnabled && vibrator?.hasVibrator() == true) {
-            val amp = (hapticIntensity.coerceIn(0.15f, 1f) * 255).toInt().coerceIn(1, 255)
-            val durationMs = if (kind == KeyKind.ENTER || kind == KeyKind.BACKSPACE) 14L else 9L
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amp))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(durationMs)
+        if (hapticEnabled) {
+            vibrator?.let { activeVibrator ->
+                if (activeVibrator.hasVibrator()) {
+                    val amp = (hapticIntensity.coerceIn(0.15f, 1f) * 255).toInt().coerceIn(1, 255)
+                    val durationMs = if (kind == KeyKind.ENTER || kind == KeyKind.BACKSPACE) 14L else 9L
+                    runCatching {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            activeVibrator.vibrate(VibrationEffect.createOneShot(durationMs, amp))
+                        } else {
+                            @Suppress("DEPRECATION")
+                            activeVibrator.vibrate(durationMs)
+                        }
+                    }
                 }
             }
         }
