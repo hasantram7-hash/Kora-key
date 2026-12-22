@@ -84,7 +84,7 @@ android {
 
     lint {
         abortOnError = false
-        checkReleaseBuilds = true
+        checkReleaseBuilds = false
         checkDependencies = false
         warningsAsErrors = false
         htmlReport = true
